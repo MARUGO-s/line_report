@@ -86,6 +86,13 @@ Deno.test("人間向け統合マニュアルは実行時資料から生成され
   assertEquals(actual, await buildLineReportHelpDocument())
 })
 
+Deno.test("隔離デプロイの内部Edge Functionは一般向けヘルプ区分と別枠で記録される", async () => {
+  const document = await buildLineReportHelpDocument()
+  if (!document.includes("heroines-line-alert") || !document.includes("隔離デプロイ")) {
+    throw new Error("isolated internal Edge Function is missing from the generated inventory")
+  }
+})
+
 Deno.test("代表的な質問を正しいLINE Report／Journal Report項目へ振り分ける", () => {
   const cases = [
     ["LINE ReportとJournal Reportの違いは？", "ecosystem-overview"],

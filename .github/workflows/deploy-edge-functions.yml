@@ -18,9 +18,10 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/**"
+      - "!supabase/functions/heroines-line-alert/**"
       - "supabase/config.toml"
       - "supabase/migrations/**"
-      - ".github/workflows/deploy-edge-functions.yml"
+      # Do not include this workflow file: edits would deploy every owned function.
   workflow_dispatch:
     inputs:
       skip_tests:
@@ -135,7 +136,7 @@ jobs:
             exit 1
           fi
           mapfile -t FUNCS < <(
-            node -e "const m=require('./knowledge/supabase-ownership.json'); for (const f of [...m.ownedFunctions].sort()) console.log(f)"
+            node -e "const m=require('./knowledge/supabase-ownership.json'); const isolated=new Set(m.isolatedFunctions||[]); for (const f of [...m.ownedFunctions].sort()) if (!isolated.has(f)) console.log(f)"
           )
           PRIORITY=(ai-analyze admin-api line-webhook)
           ORDER=()

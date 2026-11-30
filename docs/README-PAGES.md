@@ -40,8 +40,8 @@
   - Google スプレッドシート（売上シート）: **BISTRO CAVA CAVA のみ**（`RECEIPT_SHEETS_PILOT_ENABLED = true`、hocbn）
   - GAS の `SUPABASE_RECEIPT_SHEETS_SYNC_URL` は hocbn の `receipt-sheets-sync-cron` を指す
 - **DB マイグレーション**: `20260523140000_store_partition_webhook_tables.sql`, `20260523150000_sales_budget_tables.sql`, `20260526220000_reservation_customer_visit_history.sql` など
-- **Edge Functions（hocbn）**: `line-webhook`（店舗別）, **`line-admin-webhook`**（承認専用 @392hdime）, `admin-api`, **`gmail-alert-cron`**（予約メール → LINE）
-- **Edge Secrets（hocbn）**: `GROQ_API_KEY`, `LINE_CHANNEL_*`, `ADMIN_DASHBOARD_TOKEN`, **`GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` / `GMAIL_REFRESH_TOKEN` / `GMAIL_ALERT_ENABLED`**
+- **Edge Functions（hocbn）**: `line-webhook`（店舗別）, **`line-admin-webhook`**（承認専用 @392hdime）, `admin-api`, **`gmail-alert-cron`**（予約メール → LINE）。`heroines-line-alert`は[隔離手順](./HEROINES-LINE-ALERT.md)で単独デプロイし、一括デプロイへ含めない。
+- **Edge Secrets（hocbn）**: `GROQ_API_KEY`, `LINE_CHANNEL_*`, `ADMIN_DASHBOARD_TOKEN`, **`GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` / `GMAIL_REFRESH_TOKEN` / `GMAIL_ALERT_ENABLED`**。HEROINES通知は同ガイド記載の専用Secretsを使う。
 - **LINE Developers 側の必須設定**:
   - Messaging API の `Allow bot to join group chats` を ON にする
   - 1 つのグループ / 複数人トークには **1 つの LINE Official Account しか参加できない**

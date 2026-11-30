@@ -1,7 +1,7 @@
 {
   "projectRef": "hocbnifuactbvmyjraxy",
   "owner": "MARUGO-s/line_report",
-  "policy": "This repository deploys only the Edge Functions listed under ownedFunctions. Other functions in the same Supabase project belong to separate applications and must not be modified or undeployed from this repository.",
+  "policy": "This repository owns only the Edge Functions listed under ownedFunctions or isolatedFunctions. ownedFunctions use the shared deployment workflow; isolatedFunctions use their dedicated single-function workflow. Other functions in the same Supabase project belong to separate applications and must not be modified or undeployed from this repository.",
   "ownedFunctions": [
     "admin-api",
     "ai-analyze",
@@ -26,6 +26,9 @@
     "tokyo-dome-events-cron",
     "tokyo-dome-weekly-cron",
     "weather-daily-cron"
+  ],
+  "isolatedFunctions": [
+    "heroines-line-alert"
   ],
   "journalReportTables": [
     "saved_reports",

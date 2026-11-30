@@ -37,6 +37,7 @@
 | [CHANGELOG-2026-05.md](./CHANGELOG-2026-05.md) | 開発 | 2026年5月の変更履歴（技術詳細・マイグレーション） |
 | [LINE-SEARCH-PRESENTATION.md](./LINE-SEARCH-PRESENTATION.md) | 説明・プレゼン | LINE 検索（記録と検索、グループ／1対1、売上と会話の違い） |
 | [SECURITY.md](./SECURITY.md) | 運用・開発 | **セキュリティ中核** — 不変条件・DB層防御・認証認可・Webhook/cron・監査結果・新規追加チェックリスト・検証クエリ |
+| [HEROINES-LINE-ALERT.md](./HEROINES-LINE-ALERT.md) | 運用・開発 | HEROINES系ライブ監視の固定宛先LINE通知、専用Secrets、隔離デプロイと有効化条件 |
 | [SUPABASE-OWNERSHIP.md](./SUPABASE-OWNERSHIP.md) | 開発・運用 | 同一Supabaseプロジェクト内のLINE Report所有Function・Journalテーブル・Storage・共有リスク境界 |
 | [REPOSITORY_STRUCTURE.md](./REPOSITORY_STRUCTURE.md) | 開発・AI | ルート公開ファイルを残す理由、各ディレクトリの役割、`.local/`の配置ルール |
 | [AI_KNOWLEDGE_SYSTEM.md](./AI_KNOWLEDGE_SYSTEM.md) | AI・開発 | Graphify（コード/SQL）・Obsidian（手書き/既存文書ミラー）・AI作業循環・環境図・更新/検査コマンド |
