@@ -777,12 +777,12 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 `npm run help:check` は、新しい入口が未分類のまま追加された場合に失敗します。
 
 - 公開コード入口: 44件
-- Edge Functions: 23件
+- Edge Functions: 24件（一般向け分類 23 / 隔離配備 1）
 - 共有TypeScriptモジュール: 121件
 - 補助・運用・レガシーコード: 41件
 - admin-api静的ルート: 148件
 - SQL migrations: 322件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 134件
+- テストファイル: 135件
 
 ### 公開画面・ブラウザコード
 
@@ -860,6 +860,14 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `tokyo-dome-events-cron` | FCT-01 / FCT-06 / DEV-02 |
 | `tokyo-dome-weekly-cron` | FCT-04 / FCT-06 / DEV-02 |
 | `weather-daily-cron` | FCT-01 / FCT-06 / DEV-02 |
+
+### 隔離デプロイの内部Edge Functions
+
+以下は固定宛先の内部連携用で、一般利用者向けの操作ヘルプ分類には含めません。
+
+| Function | 用途・配備範囲 |
+|---|---|
+| `heroines-line-alert` | 内部向け。一般向けヘルプ区分・共有全体デプロイから除外し、専用Workflowで単独配備 |
 
 ### 共有TypeScriptモジュール
 

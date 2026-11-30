@@ -19,6 +19,13 @@ async function listNames(url: URL, predicate: (name: string, isDirectory: boolea
 }
 
 export async function buildLineReportHelpDocument(): Promise<string> {
+  const ownership = JSON.parse(await Deno.readTextFile(
+    new URL("../knowledge/supabase-ownership.json", import.meta.url),
+  )) as { isolatedFunctions?: string[] }
+  const isolatedFunctions = [...new Set(ownership.isolatedFunctions ?? [])].sort()
+  const isolatedRows = isolatedFunctions.map((name) => (
+    `| \`${name}\` | 内部向け。一般向けヘルプ区分・共有全体デプロイから除外し、専用Workflowで単独配備 |`
+  ))
   const publicRows = Object.entries(PUBLIC_CODE_HELP_CODES)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([file, codes]) => `| \`${file}\` | ${codes.join(' / ')} |`)
@@ -81,7 +88,7 @@ export async function buildLineReportHelpDocument(): Promise<string> {
     '`npm run help:check` は、新しい入口が未分類のまま追加された場合に失敗します。',
     '',
     `- 公開コード入口: ${publicRows.length}件`,
-    `- Edge Functions: ${edgeRows.length}件`,
+    `- Edge Functions: ${edgeRows.length + isolatedRows.length}件（一般向け分類 ${edgeRows.length} / 隔離配備 ${isolatedRows.length}）`,
     `- 共有TypeScriptモジュール: ${sharedRows.length}件`,
     `- 補助・運用・レガシーコード: ${auxiliaryRows.length}件`,
     `- admin-api静的ルート: ${apiRows.length}件`,
@@ -99,6 +106,16 @@ export async function buildLineReportHelpDocument(): Promise<string> {
     '| Function | 対応する資料区分 |',
     '|---|---|',
     ...edgeRows,
+    ...(isolatedRows.length ? [
+      '',
+      '### 隔離デプロイの内部Edge Functions',
+      '',
+      '以下は固定宛先の内部連携用で、一般利用者向けの操作ヘルプ分類には含めません。',
+      '',
+      '| Function | 用途・配備範囲 |',
+      '|---|---|',
+      ...isolatedRows,
+    ] : []),
     '',
     '### 共有TypeScriptモジュール',
     '',

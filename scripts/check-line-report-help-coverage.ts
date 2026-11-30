@@ -62,8 +62,16 @@ for await (const entry of Deno.readDir(new URL("../supabase/functions/", import.
   if (entry.isDirectory && entry.name !== "_shared") actualFunctions.push(entry.name)
 }
 actualFunctions.sort()
+const ownership = JSON.parse(await Deno.readTextFile(
+  new URL("../knowledge/supabase-ownership.json", import.meta.url),
+)) as { isolatedFunctions?: string[] }
+const isolatedFunctions = new Set(ownership.isolatedFunctions ?? [])
 for (const name of actualFunctions) {
+  if (isolatedFunctions.has(name)) continue
   checkCodes(`edge ${name}`, EDGE_FUNCTION_HELP_CODES[name] ?? [])
+}
+for (const name of isolatedFunctions) {
+  if (!actualFunctions.includes(name)) errors.push(`isolated edge function missing: ${name}`)
 }
 for (const [name, codes] of Object.entries(EDGE_FUNCTION_HELP_CODES)) {
   checkCodes(`edge map ${name}`, codes)

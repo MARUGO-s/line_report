@@ -8,17 +8,18 @@ LINE Report はSupabaseプロジェクト `hocbnifuactbvmyjraxy` を使用しま
 
 機械可読の所有台帳は `knowledge/supabase-ownership.json` です。
 
-- `ownedFunctions`: このリポジトリからデプロイするEdge Functions
+- `ownedFunctions`: 通常の共有WorkflowからデプロイするEdge Functions
+- `isolatedFunctions`: 専用Workflowで単独デプロイするEdge Functions（通常の全体デプロイ・一般向けヘルプ区分には含めない）
 - `journalReportTables`: Journal Report固有の主要テーブル
 - `journalReportStorageBuckets`: Journal Report固有の非公開Storage
 - `sharedRiskBoundary`: 他アプリと共有する障害・コスト境界
 
 ## 運用ルール
 
-1. Edge Functionsのデプロイ対象は `ownedFunctions` と一致させる。
+1. Edge Functionsの通常デプロイ対象は `ownedFunctions` と一致させる。`isolatedFunctions`は専用Workflow以外からデプロイしない。
 2. 本番に別アプリのFunctionが存在しても、このリポジトリから削除・上書きしない。
-3. `supabase/functions/` に新しいFunctionを追加した場合は、台帳にも明示的に追加する。
-4. 台帳に存在するFunctionのディレクトリが消えた場合はCIを失敗させる。
+3. `supabase/functions/` に新しいFunctionを追加した場合は、台帳の通常または隔離リストに明示的に追加する。
+4. 台帳に存在するFunctionのディレクトリが消えた場合はCIを失敗させる。通常と隔離リスト間の重複も失敗させる。
 5. Journal ReportのDB・Storageは公開Pagesから直接触らず、`admin-api` 経由を維持する。
 6. `chat-push` はチャット専用Web Push購読をservice_roleで管理し、ブラウザのSupabase Auth access tokenを関数内で検証する。
 

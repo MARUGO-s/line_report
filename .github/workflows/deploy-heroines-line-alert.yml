@@ -1,0 +1,80 @@
+name: Deploy Heroines LINE alert
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/heroines-line-alert/**"
+      - "supabase/functions/_shared/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-heroines-line-alert.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-heroines-line-alert-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.8.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Static checks
+        run: npm run check
+
+      - name: Full CI test suite
+        run: npm run test:ci
+
+      - name: Type-check the isolated handler
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/heroines-line-alert/index.ts
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT_REF: hocbnifuactbvmyjraxy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v2
+        with:
+          version: 2.106.0
+
+      - name: Deploy only the Heroines alert function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN is not configured."
+            exit 1
+          fi
+          supabase functions deploy heroines-line-alert \
+            --project-ref "$PROJECT_REF" \
+            --use-api \
+            --no-verify-jwt

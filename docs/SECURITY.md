@@ -136,6 +136,8 @@ LINE 売上／レシート／予約管理システム（約22店舗）の**セ�
 - いずれもシークレット照合は**定数時間比較**（タイミング攻撃対策）。
 
 > 新しく `verify_jwt=false` の関数を足すときは、関数側で必ず認可を実装すること。`config.toml` への `verify_jwt=false` 追記を忘れると新形式キーで毎分401になり**サイレント停止**する（過去に gmail-alert-cron で発生）。
+>
+> HEROINES通知用の`heroines-line-alert`は`config.toml`へ追加せず、隔離Workflowで`--no-verify-jwt`指定の単一関数デプロイを行う。呼出しは専用`HEROINES_ALERT_AUTH_TOKEN`で認証し、宛先とLINEチャネルアクセストークンは専用Edge Secretsへ固定する。詳細と有効化前提は[HEROINES-LINE-ALERT.md](./HEROINES-LINE-ALERT.md)。
 
 ### 3.3 ルーム・セルフ設定（room_config スコープ・2026-06-15）
 店舗スタッフが**そのルーム1つだけ**の Bot 機能 ON/OFF を、フル管理者を介さず設定できる仕組み。店舗スコープ機構の「ルーム版」。

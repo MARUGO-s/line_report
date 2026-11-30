@@ -48,7 +48,21 @@ Deno.test("公開コード・Edge・共有モジュール・管理APIルート�
   for await (const entry of Deno.readDir(new URL("../supabase/functions/", import.meta.url))) {
     if (entry.isDirectory && entry.name !== "_shared") actualFunctions.push(entry.name)
   }
-  assertSetEquals(actualFunctions, Object.keys(EDGE_FUNCTION_HELP_CODES), "Edge Functionsの網羅")
+  const ownership = JSON.parse(await Deno.readTextFile(
+    new URL("../knowledge/supabase-ownership.json", import.meta.url),
+  )) as { isolatedFunctions?: string[] }
+  const isolatedFunctions = ownership.isolatedFunctions ?? []
+  if (!isolatedFunctions.includes("heroines-line-alert")) {
+    throw new Error("heroines-line-alert must be explicitly isolated from the shared help catalog")
+  }
+  assertSetEquals(
+    actualFunctions.filter((name) => !isolatedFunctions.includes(name)),
+    Object.keys(EDGE_FUNCTION_HELP_CODES),
+    "通常のEdge Functionsの網羅",
+  )
+  for (const name of isolatedFunctions) {
+    if (!actualFunctions.includes(name)) throw new Error(`isolated Edge Function missing: ${name}`)
+  }
   for (const [name, codes] of Object.entries(EDGE_FUNCTION_HELP_CODES)) {
     assertValidCodes(`edge ${name}`, codes, validCodes)
   }
