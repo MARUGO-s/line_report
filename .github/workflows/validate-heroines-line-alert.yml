@@ -1,0 +1,65 @@
+name: Validate Heroines LINE alert changes
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/functions/heroines-line-alert/**"
+      - "supabase/functions/_shared/**"
+      - "tests/heroines_line_alert.test.ts"
+      - "tests/line_report_help_coverage.test.ts"
+      - "tests/line_report_help_manual.test.ts"
+      - "knowledge/supabase-ownership.json"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/check-line-report-help-coverage.ts"
+      - "scripts/check-supabase-ownership.mjs"
+      - "scripts/generate-line-report-help-manual.ts"
+      - "docs/DOCS-INDEX.md"
+      - "docs/HEROINES-LINE-ALERT.md"
+      - "docs/LINE-REPORT-JOURNAL-AI-MANUAL.md"
+      - "docs/README-PAGES.md"
+      - "docs/SECURITY.md"
+      - "docs/SUPABASE-OWNERSHIP.md"
+      - ".github/workflows/deploy-edge-functions.yml"
+      - ".github/workflows/deploy-heroines-line-alert.yml"
+      - ".github/workflows/validate-heroines-line-alert.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-heroines-line-alert-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.8.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Static checks
+        run: npm run check
+
+      - name: Full CI test suite
+        run: npm run test:ci
+
+      - name: Type-check the isolated handler when present
+        if: hashFiles('supabase/functions/heroines-line-alert/index.ts') != ''
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/heroines-line-alert/index.ts
