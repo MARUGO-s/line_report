@@ -223,7 +223,7 @@ async function loadReservationsInRange(
   const results = await Promise.all(sources.map((source) =>
     supabase
       .from(tables[source])
-      .select("gmail_message_id, customer_name, visit_at, created_at, reservation_type, reservation_detail")
+      .select("gmail_message_id, customer_name, visit_at, created_at, reservation_type, reservation_detail, manual_hidden")
       .gte("visit_at", startIso)
       .lt("visit_at", endIso)
       .order("visit_at", { ascending: true })
@@ -269,6 +269,8 @@ function normalizeReservationRow(
   source: ReservationSource,
   row: Record<string, unknown>,
 ): NormalizedReservation | null {
+  // キャンセル・非表示は元メールの本文に関係なく除外（予約カレンダーと同じ判定）。
+  if (row.manual_hidden === true) return null
   const visitAtIso = String(row.visit_at ?? row.created_at ?? "").trim()
   if (!visitAtIso) return null
   const reservationType = String(row.reservation_type ?? "")
