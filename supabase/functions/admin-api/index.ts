@@ -10338,7 +10338,8 @@ async function createPettyCashEntryFromReceiptImage(
       geminiFlashModel,
     )
     await recordPettyCashWebAiUsage(supabase, storeKey, webMessageId, analyzed.usage, "gemini", geminiFlashModel)
-    if (needsGeminiProPettyCashReview(analyzed.analysis) || !extractExpenseFromReceipt(analyzed.analysis?.receipt ?? null)) {
+    const flashExpense = extractExpenseFromReceipt(analyzed.analysis?.receipt ?? null)
+    if (needsGeminiProPettyCashReview(analyzed.analysis) || !flashExpense) {
       console.info("petty cash Flash result needs Pro review")
       const proReview = await analyzeLineImageWithGemini(
         bytes,
@@ -10349,7 +10350,8 @@ async function createPettyCashEntryFromReceiptImage(
         geminiProModel,
       )
       await recordPettyCashWebAiUsage(supabase, storeKey, webMessageId, proReview.usage, "gemini", geminiProModel)
-      if (proReview.analysis || !analyzed.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)) {
+      const proExpense = extractExpenseFromReceipt(proReview.analysis?.receipt ?? null)
+      if (proExpense || (!flashExpense && (proReview.analysis || !analyzed.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)))) {
         analyzed = proReview
       }
     }

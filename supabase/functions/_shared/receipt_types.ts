@@ -18,6 +18,8 @@ export type LineImageReceiptAnalysis = {
   lineItems?: Array<{ name: string | null; price: string | null; rate?: number | null }>
   /** 税率別集計（「◯%税込/うち税額」等の印字がある場合のみ）。total=税込小計、tax=うち税額。経費の金額確定に使用。 */
   taxBreakdown?: Array<{ rate: number; total: string | null; tax: string | null }>
+  /** 1枚の画像に複数の仕入先レシートが併写されている場合の各レシート解析結果（2枚以上のとき設定）。 */
+  subReceipts?: LineImageReceiptAnalysis[]
 }
 
 /** 予約管理アプリ等の「予約確認画面」スクショから抽出する予約情報 */

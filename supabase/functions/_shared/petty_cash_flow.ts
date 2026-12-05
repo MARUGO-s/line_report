@@ -81,7 +81,7 @@ type PettyTaxMode = 'ex' | 'in'
 //   ※本みりん・味醂は酒税法上の酒類（軽減税率対象外・10%）。「みりん風調味料」「みりん干し」
 //     「みりん漬け」は酒類ではない食品(8%)なので、みりん単体は後続文字（風/干/漬）で除外する。
 const ALCOHOL_DRINK_RE = /(ビール|発泡酒|ワイン|シャンパン|スパークリング|日本酒|清酒|焼酎|ウイスキー|ウィスキー|ハイボール|サワー|酎ハイ|チューハイ|ジン|ウォッカ|ラム|テキーラ|リキュール|梅酒|ハウスワイン|生樽|樽生|地酒|スピリッツ|本みりん|本味醂|味醂(?![風干漬])|みりん(?![風干漬])|sake|beer|wine|whisky|whiskey|vodka|tequila)/i
-const SHOMOHIN_RE = /(消耗品|日用品|雑貨|備品|事務用品|洗剤|消毒|除菌|アルコール消毒|ペーパー|タオル|ナフキン|ふきん|布巾|ラップ|アルミホイル|ホイル|手袋|ゴム手|ゴミ袋|ごみ袋|ポリ袋|レジ袋|レジブクロ|買物袋|買い物袋|マイバッグ|ショッピングバッグ|スポンジ|たわし|掃除|清掃|文具|電池|乾電池|単[0-9０-９一二三四五]|PRE単|富士通|アルカリ|マンガン|コバエ|小バエ|ハエ|虫取り|虫とり|防虫|殺虫|捕虫|虫よけ|虫除け|バルくん|割り箸|割箸|箸|ストロー|カップ|紙コップ|容器|包装|ラベル|マスク|衛生|トイレット|ティッシュ)/i
+const SHOMOHIN_RE = /(消耗品|日用品|雑貨|備品|事務用品|洗剤|消毒|除菌|アルコール消毒|ペーパー|タオル|ナフキン|ふきん|布巾|ラップ|アルミホイル|ホイル|手袋|ゴム手|ゴミ袋|ごみ袋|ポリ袋|レジ袋|レジブクロ|買物袋|買い物袋|マイバッグ|ショッピングバッグ|スポンジ|たわし|掃除|清掃|文具|電池|乾電池|単[0-9０-９一二三四五]|PRE単|富士通|アルカリ|マンガン|コバエ|小バエ|ハエ|虫取り|虫とり|防虫|殺虫|捕虫|虫よけ|虫除け|バルくん|割り箸|割箸|箸|ストロー|カップ|紙コップ|容器|包装|ラベル|マスク|衛生|トイレット|ティッシュ|パラシュート|カチューシャ|ライトチェーン|オーナメント|ガーランド|バルーン|風船|キャンドル|ろうそく|ライター|マーカー|ボールペン|テープ)/i
 function classifyPettyAcct(name: string, opts?: { rate?: 8 | 10 | null; supplier?: string | null }): 'shokuzai' | 'shomohin' | 'alcohol' {
   const s = String(name ?? '')
   const supplier = String(opts?.supplier ?? '')
@@ -89,8 +89,9 @@ function classifyPettyAcct(name: string, opts?: { rate?: 8 | 10 | null; supplier
   if (SHOMOHIN_RE.test(s)) return 'shomohin'
   if (ALCOHOL_DRINK_RE.test(s)) return 'alcohol'
   // 西友の領収証では「※」付きだけが食品(8%)で、※無しの10%行は消耗品または酒類。
+  // 雑貨・100円ショップ（flying tiger / Can★Do / ダイソー / 3COINS 等）の10%行も同様に消耗品。
   // 酒類は上で確定しているため、残りを食材扱いに戻さない。
-  if (/(seiyu|西友)/i.test(supplier) && opts?.rate === 10) return 'shomohin'
+  if (/(seiyu|西友|flying\s*tiger|フライング\s*タイガー|can\s*[★☆*]?\s*do|キャンドゥ|daiso|ダイソー|3coins|スリーコインズ)/i.test(supplier) && opts?.rate === 10) return 'shomohin'
   if (opts?.rate === 10 && /(10%対象|10％対象|日用品|雑貨|備品|文具|電池|単[0-9０-９一二三四五]|PRE単|富士通|コバエ|小バエ|ハエ|虫)/i.test(`${supplier} ${s}`)) return 'shomohin'
   return 'shokuzai'
 }
@@ -105,12 +106,86 @@ function pettyItemsLabel(items: PettyCashItem[] | null): string {
   return names.join('・')
 }
 
+type ParsedExpenseResult = {
+  amount: number
+  tax: number
+  spentOn: string
+  item: string
+  supplier: string | null
+  items: PettyCashItem[]
+  taxMode: PettyTaxMode
+}
+
+function mergeExtractedExpenses(parts: ParsedExpenseResult[]): ParsedExpenseResult | null {
+  if (parts.length === 0) return null
+  if (parts.length === 1) return parts[0]
+  const combinedItems: PettyCashItem[] = parts.flatMap((p) => p.items.map((it) => ({ ...it }))).slice(0, 60)
+  if (combinedItems.length === 0) return null
+  const sumAmount = parts.reduce((s, p) => s + p.amount, 0)
+  if (sumAmount <= 0) return null
+
+  let itB8 = 0, itB10 = 0
+  for (const it of combinedItems) {
+    if (it.rate === 10) itB10 += it.p
+    else itB8 += it.p
+  }
+  const itemsBase = itB8 + itB10
+  const itemsTax = Math.floor((itB8 * 8) / 100) + Math.floor((itB10 * 10) / 100)
+  // レシート別に税抜丸めした品目合計＋税額と、各レシートの税込支払合計の和(sumAmount)に
+  // 1〜数円の丸め差が出た場合は、最大品目で吸収して台帳の「本体＋税＝出金額」を完全一致させる。
+  const roundDiff = sumAmount - (itemsBase + itemsTax)
+  if (roundDiff !== 0 && Math.abs(roundDiff) <= parts.length * 2 && combinedItems.length > 0) {
+    const maxIt = combinedItems.reduce((a, b) => (b.p > a.p ? b : a))
+    if (maxIt.p + roundDiff > 0) {
+      maxIt.p += roundDiff
+      itB8 = 0
+      itB10 = 0
+      for (const it of combinedItems) {
+        if (it.rate === 10) itB10 += it.p
+        else itB8 += it.p
+      }
+    }
+  }
+  const finalBase = itB8 + itB10
+  const finalTax = Math.max(0, Math.min(sumAmount, sumAmount - finalBase))
+  const suppliers = [...new Set(parts.map((p) => String(p.supplier ?? '').trim()).filter(Boolean))]
+  const supplier = suppliers.length > 0 ? suppliers.join(' / ') : null
+  const dates = parts.map((p) => p.spentOn).filter(Boolean).sort()
+  const spentOn = dates[dates.length - 1] ?? todayYmdJst()
+  const item = combinedItems.map((i) => `・${i.n}${i.p !== 0 ? ' ' + formatYen(i.p) : ''}`.trim()).join('\n')
+  return {
+    amount: sumAmount,
+    tax: finalTax,
+    spentOn,
+    item,
+    supplier,
+    items: combinedItems,
+    taxMode: 'ex',
+  }
+}
+
 // レシート解析結果 → 経費フィールド（出金額/税/日付/品目/仕入先）。金額不読は null。
 // 出金額=税込合計(grossSales)／無ければ 税抜(netSales)+税。税=taxAmount。
+// 1枚の画像に複数の仕入先レシート(subReceipts)がある場合はレシート単位で正規化してから合算する。
 // export はテスト用（運用上の呼び出しはこのモジュール内のみ）。
 export function extractExpenseFromReceipt(
   receipt: LineImageReceiptAnalysis | null,
-): { amount: number; tax: number; spentOn: string; item: string; supplier: string | null; items: PettyCashItem[]; taxMode: PettyTaxMode } | null {
+): ParsedExpenseResult | null {
+  if (!receipt) return null
+  if (Array.isArray(receipt.subReceipts) && receipt.subReceipts.length >= 2) {
+    const subParts = receipt.subReceipts
+      .filter((sub) => !looksLikeSalesSettlementReceipt(sub))
+      .map((sub) => extractSingleExpenseFromReceipt(sub))
+      .filter((ex): ex is ParsedExpenseResult => ex != null)
+    const merged = mergeExtractedExpenses(subParts)
+    if (merged) return merged
+  }
+  return extractSingleExpenseFromReceipt(receipt)
+}
+
+function extractSingleExpenseFromReceipt(
+  receipt: LineImageReceiptAnalysis | null,
+): ParsedExpenseResult | null {
   const tax = parseYenToInt(receipt?.taxAmount) ?? 0
   const gross = parseYenToInt(receipt?.grossSales)
   const net = parseYenToInt(receipt?.netSales)
@@ -152,9 +227,11 @@ export function extractExpenseFromReceipt(
   //   total=その税率の税込小計、tax=その中に含まれる税額（うち税額）。
   //   例: 10%税込¥5/うち税額¥0 ＋ 軽8%税込¥4,998/うち税額¥370 → 支払合計5,003・税370・税抜4,633。
   //   ※全店舗の経費レシートがこの型とは限らない（無いレシートでは breakdown は空）。
+  //   ※クレジット決済時に「現金等 ¥0（内消費税等額 ¥0）」が印字されるレシート（flying tiger 等）で
+  //     total>=20円なのに tax=0 と誤読された集計は課税計算として不成立のため除外し、内税逆算へ回す。
   const breakdown = (Array.isArray(receipt?.taxBreakdown) ? receipt!.taxBreakdown! : [])
     .map((b) => ({ rate: (b?.rate === 8 ? 8 : 10) as 8 | 10, total: parseYenToInt(b?.total), tax: parseYenToInt(b?.tax) ?? 0 }))
-    .filter((b) => (b.rate === 8 || b.rate === 10) && b.total != null && b.total > 0 && b.tax >= 0 && b.tax <= (b.total ?? 0))
+    .filter((b) => (b.rate === 8 || b.rate === 10) && b.total != null && b.total > 0 && b.tax >= 0 && b.tax <= (b.total ?? 0) && (b.total < 20 || b.tax > 0))
   const bdGross = breakdown.reduce((s, b) => s + (b.total ?? 0), 0)
   const bdTax = breakdown.reduce((s, b) => s + b.tax, 0)
   // 印字の「合計」と±2円以内で一致するときだけ信用（合計が読めない場合は集計行の和を採用）。
@@ -827,15 +904,16 @@ export async function handlePettyCashImageIfPending(
   }
   const pendingId = Number((data as { id?: unknown }).id ?? 0)
 
-  // 経費専用に再解析（明細・小計/外税を取得）。失敗時のみ売上解析をフォールバック。売上(精算)解析には非依存。
-  const receiptForExpense = (args.reanalyze ? await args.reanalyze() : null) ?? receipt
+  // 経費専用に再解析（明細・小計/外税を取得）。再解析が不完全な場合のみ初回解析をフォールバック。
+  const reanalyzed = args.reanalyze ? await args.reanalyze() : null
   // 自店の売上日計精算レポートは、経費待ち(await_image)であっても絶対に経費にしない。
   // pending は消さずに残すので、続けて本来の経費レシートを送ればそのまま経費として処理できる。
-  if (looksLikeSalesSettlementReceipt(receiptForExpense)) {
+  if (looksLikeSalesSettlementReceipt(reanalyzed ?? receipt) || looksLikeSalesSettlementReceipt(receipt)) {
     console.info(`[petty_cash] sales settlement report passed through to sales flow (store=${storeKey}, msg=${lineMessageId})`)
     return { handled: false, replied: false, reason: 'petty_cash_sales_report_passthrough' }
   }
-  const ex = extractExpenseFromReceipt(receiptForExpense)
+  const fallbackAllowed = receipt && !CASH_OUT_MARKERS.test([receipt.storeName ?? '', ...(receipt.items ?? [])].join(' '))
+  const ex = extractExpenseFromReceipt(reanalyzed) ?? (fallbackAllowed ? extractExpenseFromReceipt(receipt) : null)
   if (!ex) {
     await clearPending(supabase, key)
     const replied = await sendReply(replyToken, [simpleNoticeFlex('レシートの金額を読み取れませんでした。お手数ですが小口現金ページから手入力してください。')], storeKey, roomId)
@@ -873,11 +951,12 @@ export async function savePettyCashPendingFromReceipt(
   args: { roomId: string; userId: string | null; lineMessageId: string; receipt: LineImageReceiptAnalysis | null; reanalyze?: () => Promise<LineImageReceiptAnalysis | null> },
 ): Promise<number | null> {
   const { roomId, userId, lineMessageId, receipt } = args
-  // 経費専用に再解析（明細・小計/外税）。失敗時のみ売上解析をフォールバック。
-  const receiptForExpense = (args.reanalyze ? await args.reanalyze() : null) ?? receipt
+  // 経費専用に再解析（明細・小計/外税）。再解析が不完全な場合のみ（出金伝票自身を除き）初回解析をフォールバック。
+  const reanalyzed = args.reanalyze ? await args.reanalyze() : null
   // 店名不一致でも、売上の日計精算レポートを経費候補にしてはいけない（別店舗の売上レポートの誤送信）。
-  if (looksLikeSalesSettlementReceipt(receiptForExpense)) return null
-  const ex = extractExpenseFromReceipt(receiptForExpense)
+  if (looksLikeSalesSettlementReceipt(reanalyzed ?? receipt) || looksLikeSalesSettlementReceipt(receipt)) return null
+  const fallbackAllowed = receipt && !CASH_OUT_MARKERS.test([receipt.storeName ?? '', ...(receipt.items ?? [])].join(' '))
+  const ex = extractExpenseFromReceipt(reanalyzed) ?? (fallbackAllowed ? extractExpenseFromReceipt(receipt) : null)
   if (!ex) return null
   const storeKey = String(registry.store_partition_key ?? '').trim()
   const key = conversationKey(roomId, userId)
@@ -931,8 +1010,7 @@ export async function handlePettyCashCashOutSlip(
   // 出金伝票＝売上ではない。以降は売上登録しない（handled:true で確定）。
   // 金額・明細は経費専用に再解析（売上解析プロンプトには非依存）。失敗時のみ売上解析をフォールバック。
   const storeKey = String(registry.store_partition_key ?? '').trim()
-  const exReceipt = (reanalyze ? await reanalyze() : null) ?? receipt
-  const pendingId = await savePettyCashPendingFromReceipt(supabase, registry, { roomId, userId, lineMessageId, receipt: exReceipt })
+  const pendingId = await savePettyCashPendingFromReceipt(supabase, registry, { roomId, userId, lineMessageId, receipt, reanalyze })
   if (!pendingId) {
     const replied = await sendReply(replyToken, [simpleNoticeFlex('レジ出金（経費）の伝票のようです。売上には登録していません。金額が読み取れなかったため、小口現金ページから手入力してください。')], storeKey, roomId)
     return { handled: true, replied, saved: false, reason: 'petty_cash_cashout_unreadable' }

@@ -508,7 +508,7 @@ function isSeiyuExpenseAnalysis(analysis: LineImageAnalysisResult | null): boole
     ...(receipt.items ?? []),
     ...((receipt.lineItems ?? []).map((item) => String(item?.name ?? '').trim()).filter(Boolean)),
   ].join(' ')
-  return /(seiyu|西友|T8011503002037)/i.test(text)
+  return /(seiyu|西友|T8011503002037|T4290001110641)/i.test(text)
 }
 
 function parseReceiptAmount(value: string | null | undefined): number | null {
@@ -539,10 +539,22 @@ function needsSeiyuDetailRetry(analysis: LineImageAnalysisResult | null): boolea
 /**
  * 小口の通常経路（Gemini Flash）でPro再解析が必要かを判定する。
  * 西友以外は金額が取れていればFlashの結果を採用し、西友だけは明細・税率別集計を厳格に確認する。
+ * 複数の仕入先レシートが併写されている場合は、レシート単位で金額と西友明細の整合性を検査する。
  */
 export function needsGeminiProPettyCashReview(analysis: LineImageAnalysisResult | null): boolean {
   const receipt = analysis?.receipt
-  if (!receipt || parseReceiptAmount(receipt.grossSales) == null) return true
+  if (!receipt) return true
+  if (Array.isArray(receipt.subReceipts) && receipt.subReceipts.length >= 2) {
+    return receipt.subReceipts.some((sub) => {
+      if (parseReceiptAmount(sub.grossSales) == null && parseReceiptAmount(sub.netSales) == null) return true
+      return needsSeiyuDetailRetry({
+        summary: sub.storeName ?? '',
+        receipt: sub,
+        receiptModelConfidence: analysis.receiptModelConfidence,
+      })
+    })
+  }
+  if (parseReceiptAmount(receipt.grossSales) == null) return true
   return needsSeiyuDetailRetry(analysis)
 }
 

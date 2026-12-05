@@ -135,6 +135,65 @@ test("upgrades incomplete petty cash analyses to Gemini Pro", () => {
     },
     receiptModelConfidence: 0.9,
   }), false);
+
+  // 2店舗併写（flying tiger + SEIYU）で SEIYU 側の明細・税率別集計が揃っていれば Flash 1回で完了し Pro 再解析不要
+  assert.equal(needsGeminiProPettyCashReview({
+    summary: "flying tiger / SEIYU",
+    receipt: {
+      storeName: "flying tiger copenhagen / SEIYU（保谷）",
+      date: "2026年12月3日",
+      storePhone: null,
+      netSales: null,
+      taxAmount: null,
+      grossSales: "¥3,439",
+      partyCount: null,
+      guestCount: null,
+      unitPrice: null,
+      items: [],
+      lineItems: [],
+      taxBreakdown: [],
+      subReceipts: [
+        {
+          storeName: "flying tiger copenhagen",
+          storePhone: "0368045723",
+          date: "2026年12月3日",
+          netSales: null,
+          taxAmount: null,
+          grossSales: "¥1,980",
+          partyCount: null,
+          guestCount: null,
+          unitPrice: null,
+          items: [],
+          lineItems: [
+            { name: "サンタパラシュート", price: "¥880", rate: 10 },
+            { name: "ショッピングバッグ", price: "¥110", rate: 10 },
+          ],
+          taxBreakdown: [],
+        },
+        {
+          storeName: "SEIYU（保谷）",
+          storePhone: "0424386211",
+          date: "2026年12月3日",
+          netSales: "¥1,352",
+          taxAmount: "¥107",
+          grossSales: "¥1,459",
+          partyCount: null,
+          guestCount: null,
+          unitPrice: null,
+          items: [],
+          lineItems: [
+            { name: "シンショクヒンヨウL.", price: "¥6", rate: 10 },
+            { name: "マルチャンヤキソバ ×6", price: "¥1,254", rate: 8 },
+          ],
+          taxBreakdown: [
+            { rate: 10, total: "¥6", tax: "¥0" },
+            { rate: 8, total: "¥1,453", tax: "¥107" },
+          ],
+        },
+      ],
+    },
+    receiptModelConfidence: 0.95,
+  }), false);
 });
 
 test("Marugo S prompt requires both party and guest counts from the daily report footer", () => {

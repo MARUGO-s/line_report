@@ -1427,7 +1427,8 @@ async function processReceiptImageEvent(
         receiptGeminiFlashModel,
       )
       await recordAiUsage('gemini', receiptGeminiFlashModel, g.usage)
-      if (needsGeminiProPettyCashReview(g.analysis) || !extractExpenseFromReceipt(g.analysis?.receipt ?? null)) {
+      const flashExpense = extractExpenseFromReceipt(g.analysis?.receipt ?? null)
+      if (needsGeminiProPettyCashReview(g.analysis) || !flashExpense) {
         console.info(`[petty_cash_flash_review] Flash result needs Pro review (msg=${lineMessageId})`)
         const proReview = await analyzeLineImageWithGemini(
           contentFetch.bytes,
@@ -1438,7 +1439,8 @@ async function processReceiptImageEvent(
           receiptGeminiModel,
         )
         await recordAiUsage('gemini', receiptGeminiModel, proReview.usage)
-        if (proReview.analysis || !g.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)) {
+        const proExpense = extractExpenseFromReceipt(proReview.analysis?.receipt ?? null)
+        if (proExpense || (!flashExpense && (proReview.analysis || !g.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)))) {
           g = proReview
         }
       }
@@ -1768,7 +1770,8 @@ async function processReceiptImageEvent(
         receiptGeminiFlashModel,
       )
       await recordAiUsage('gemini', receiptGeminiFlashModel, forcedExpense.usage)
-      if (needsGeminiProPettyCashReview(forcedExpense.analysis) || !extractExpenseFromReceipt(forcedExpense.analysis?.receipt ?? null)) {
+      const flashForcedExpense = extractExpenseFromReceipt(forcedExpense.analysis?.receipt ?? null)
+      if (needsGeminiProPettyCashReview(forcedExpense.analysis) || !flashForcedExpense) {
         console.info(`[petty_cash_flash_review] Flash forced result needs Pro review (msg=${lineMessageId})`)
         const proReview = await analyzeLineImageWithGemini(
           contentFetch.bytes,
@@ -1779,7 +1782,8 @@ async function processReceiptImageEvent(
           receiptGeminiModel,
         )
         await recordAiUsage('gemini', receiptGeminiModel, proReview.usage)
-        if (proReview.analysis || !forcedExpense.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)) {
+        const proForcedExpense = extractExpenseFromReceipt(proReview.analysis?.receipt ?? null)
+        if (proForcedExpense || (!flashForcedExpense && (proReview.analysis || !forcedExpense.analysis || shouldFallbackLineImageVisionFailure(proReview.failure)))) {
           forcedExpense = proReview
         }
       }

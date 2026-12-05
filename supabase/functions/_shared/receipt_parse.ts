@@ -526,7 +526,8 @@ export function normalizeLineImageReceiptAnalysis(
     partyCount ||
     guestCount ||
     unitPrice ||
-    items.length
+    items.length ||
+    lineItems.length
   )
   if (!hasAnyField) return null
 
@@ -728,10 +729,120 @@ function normalizeLineImageMenuAnalysis(
   }
 }
 
-export function normalizeLineImageAnalysisResult(raw: Record<string, unknown>): import('./receipt_types.ts').LineImageAnalysisResult | null {
+const CASH_OUT_SLIP_ACCT_ONLY_RE = /^(?:仕入食材|仕入飲料|消耗品|雑費|小口|小口現金|経費|出前)$/
+
+function isCashOutSlipReceiptElement(r: LineImageReceiptAnalysis): boolean {
+  const haystack = [
+    r.storeName ?? '',
+    ...(r.items ?? []),
+    ...((r.lineItems ?? []).map((li) => String(li?.name ?? ''))),
+  ].join(' ')
+  if (/レジ出金|出金伝票|今回出金額|現金出金|小口出金|出金処理/.test(haystack)) return true
+  const names = [
+    ...((r.lineItems ?? []).map((li) => String(li?.name ?? '').trim()).filter(Boolean)),
+    ...(r.items ?? []).map((s) => String(s ?? '').trim()).filter(Boolean),
+  ]
+  if (names.length > 0 && names.every((n) => CASH_OUT_SLIP_ACCT_ONLY_RE.test(n))) return true
+  return false
+}
+
+function combineNormalizedMultiReceipts(list: LineImageReceiptAnalysis[]): LineImageReceiptAnalysis | null {
+  if (list.length === 0) return null
+  if (list.length === 1) return list[0]
+  const nonCashOut = list.filter((r) => !isCashOutSlipReceiptElement(r))
+  const filtered = nonCashOut.length > 0 ? nonCashOut : list
+  if (filtered.length === 1) return filtered[0]
+
+  const storeNames = [...new Set(filtered.map((r) => String(r.storeName ?? '').trim()).filter(Boolean))]
+  const combinedStoreName = storeNames.length > 0 ? storeNames.join(' / ').slice(0, 80) : filtered[0].storeName
+  let grossSum = 0
+  let hasAllGross = true
+  for (const r of filtered) {
+    const g = parseCurrencyAmount(r.grossSales)
+    if (g != null && g > 0) grossSum += g
+    else hasAllGross = false
+  }
+  const combinedGross = hasAllGross && grossSum > 0
+    ? formatYenAmount(grossSum)
+    : filtered[0].grossSales
+  const combinedLineItems = filtered
+    .flatMap((r) => r.lineItems ?? [])
+    .slice(0, 60)
+  const combinedItems = filtered
+    .flatMap((r) => r.items ?? [])
+    .slice(0, 10)
+
+  return {
+    ...filtered[0],
+    storeName: combinedStoreName,
+    grossSales: combinedGross,
+    items: combinedItems,
+    lineItems: combinedLineItems,
+    taxBreakdown: [],
+    subReceipts: filtered,
+  }
+}
+
+function parseReceiptArrayElements(rawList: unknown[], summaryForPhone?: string | null): LineImageReceiptAnalysis[] {
+  const results: LineImageReceiptAnalysis[] = []
+  for (const el of rawList) {
+    const obj = coerceMaybeJsonObject(el)
+    const candidate = obj && 'receipt' in obj && obj.receipt != null
+      ? (coerceMaybeJsonObject(obj.receipt) ?? obj.receipt)
+      : (obj ?? el)
+    if (Array.isArray(candidate)) {
+      results.push(...parseReceiptArrayElements(candidate, summaryForPhone))
+      continue
+    }
+    const norm = normalizeLineImageReceiptAnalysis(candidate, summaryForPhone)
+    if (norm) results.push(norm)
+  }
+  return results
+}
+
+export function normalizeLineImageAnalysisResult(
+  raw: Record<string, unknown> | unknown[],
+): import('./receipt_types.ts').LineImageAnalysisResult | null {
+  if (Array.isArray(raw)) {
+    const parsedList = parseReceiptArrayElements(raw, null)
+    const combined = combineNormalizedMultiReceipts(parsedList)
+    if (!combined) return null
+    const summaries = raw
+      .map((el) => coerceMaybeJsonObject(el))
+      .map((o) => normalizeInlineText(String(o?.summary ?? '')))
+      .filter(Boolean)
+    const confidences = raw
+      .map((el) => coerceMaybeJsonObject(el))
+      .map((o) => parseModelReceiptConfidence(o?.receipt_confidence ?? o?.receiptConfidence ?? o?.confidence))
+      .filter((c): c is number => c != null)
+    const summary = (
+      summaries.join(' / ') ||
+      [
+        combined.storeName ? `店舗:${combined.storeName}` : '',
+        combined.grossSales ? `総売上:${combined.grossSales}` : '',
+      ].filter(Boolean).join(' / ') ||
+      '経費レシート'
+    ).slice(0, 240)
+    const receiptModelConfidence = confidences.length > 0 ? Math.min(...confidences) : null
+    return { summary, receipt: combined, receiptModelConfidence }
+  }
+
   const summary = normalizeInlineText(String(raw.summary ?? '')).slice(0, 240)
   const kind = String(raw.kind ?? '').trim().toLowerCase()
-  const receipt = normalizeLineImageReceiptAnalysis(coerceMaybeJsonObject(raw.receipt) ?? raw.receipt, summary)
+  const multiRawList = Array.isArray(raw.receipts)
+    ? raw.receipts
+    : Array.isArray(raw.receipt)
+    ? raw.receipt
+    : null
+  const multiCombined = multiRawList
+    ? combineNormalizedMultiReceipts(parseReceiptArrayElements(multiRawList, summary))
+    : null
+  const singleReceipt = Array.isArray(raw.receipt)
+    ? null
+    : normalizeLineImageReceiptAnalysis(coerceMaybeJsonObject(raw.receipt) ?? raw.receipt, summary)
+  const receipt = (multiCombined?.subReceipts && multiCombined.subReceipts.length >= 2)
+    ? multiCombined
+    : (singleReceipt ?? multiCombined)
   const receiptModelConfidence = parseModelReceiptConfidence(
     raw.receipt_confidence ?? raw.receiptConfidence ?? raw.confidence,
   )

@@ -8,9 +8,9 @@ Generated from `knowledge/system-architecture.json` and the current Graphify gra
 - Repository: MARUGO-s/line_report
 - Production: https://marugo-s.github.io/line_report/
 - Supabase: hocbnifuactbvmyjraxy
-- Graphify: 6545 nodes / 14477 relationships / 590 communities
+- Graphify: 6569 nodes / 14152 relationships / 598 communities
 - SQL coverage: 325 files / 942 nodes
-- Generated: 2026-11-26T12:32:27.750Z
+- Generated: 2026-12-04T07:29:53.255Z
 
 ## Required workflow
 1. Read `AGENTS.md`, `PROJECT_PROGRESS.md`, `AI_HANDOFF.md`, `docs/AI_KNOWLEDGE_SYSTEM.md`, and Obsidian `70_AI作業環境/00_AI_START_HERE.md`.
