@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BISTRO CAVA CAVA グルメサイト掲載・口コミ分析（2026年12月12日）</title>
+<style>
+    :root {
+      --bg: #f6f3ee;
+      --paper: #fffdf9;
+      --ink: #1c1916;
+      --muted: #5c564e;
+      --line: #e4ddd3;
+      --line-strong: #cfc6b8;
+      --accent: #8b1e2d;
+      --accent-soft: #f3e6e7;
+      --info: #1f4b63;
+      --info-bg: #eef5f8;
+      --danger: #9b1c1c;
+      --danger-bg: #fdecec;
+      --warning: #8a5a12;
+      --warning-bg: #f8f0de;
+      --pro: #1f5a3a;
+      --pro-bg: #eaf5ee;
+      --con: #8a3a1a;
+      --con-bg: #f8eee8;
+      --chart: #2c5f7a;
+      --chart-emphasis: #8b1e2d;
+      --chart-rest: #8aa4b3;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(28, 25, 22, 0.06), 0 8px 24px rgba(28, 25, 22, 0.05);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", YuGothic, "Meiryo", sans-serif;
+      font-size: 16px;
+      line-height: 1.8;
+      letter-spacing: 0.01em;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    header.hero {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 36px 36px 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.4;
+      margin: 0 0 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .summary {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    nav.toc {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 36px;
+    }
+    nav.toc h2 {
+      font-size: 13px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    nav.toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      columns: 2;
+      gap: 0 24px;
+    }
+    nav.toc li { break-inside: avoid; }
+    nav.toc a {
+      display: block;
+      padding: 4px 0;
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    nav.toc a:hover { color: var(--accent); border-bottom-color: var(--line); }
+    nav.toc span.num {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    section.block {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 28px 32px 32px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+    }
+    section.block > h2 {
+      font-size: 20px;
+      margin: 0 0 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      font-size: 16px;
+      margin: 22px 0 10px;
+    }
+    p { margin: 0 0 14px; }
+    p:last-child { margin-bottom: 0; }
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: -6px 0 16px;
+    }
+    .callout {
+      background: var(--info-bg);
+      border-left: 4px solid var(--info);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 18px;
+      margin: 0 0 16px;
+    }
+    .callout .lead {
+      font-weight: 700;
+      color: var(--info);
+      margin: 0 0 6px;
+    }
+    .callout p { margin: 0; }
+    dl.props {
+      margin: 16px 0 0;
+      border-top: 1px solid var(--line);
+    }
+    dl.props > div {
+      display: grid;
+      grid-template-columns: 7.5em 1fr;
+      gap: 8px 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    dl.props dt {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    dl.props dd { margin: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 10px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr:hover td { background: #faf7f2; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      line-height: 1.6;
+    }
+    .badge.high { background: var(--danger-bg); color: var(--danger); }
+    .badge.mid, .badge.low { background: var(--warning-bg); color: var(--warning); }
+    .chart-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 18px 10px;
+      margin: 16px 0;
+      background: #fff;
+    }
+    .chart-card .chart-label {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0 0 12px;
+      color: var(--muted);
+    }
+    .hbar {
+      display: grid;
+      grid-template-columns: 6.5em 1fr 3em;
+      gap: 6px 10px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .hbar .name { color: var(--ink); text-align: right; }
+    .hbar .track {
+      height: 14px;
+      background: #efeae3;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hbar .fill {
+      height: 100%;
+      background: var(--chart);
+      border-radius: 999px;
+    }
+    .hbar.emphasis .fill { background: var(--chart-emphasis); }
+    .hbar .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+    .axis-note { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+    .cols {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      height: 180px;
+      padding: 8px 8px 0;
+      border-bottom: 1px solid var(--line-strong);
+    }
+    .col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      height: 100%;
+      min-width: 0;
+    }
+    .col .bar-wrap {
+      width: 100%;
+      max-width: 48px;
+      height: 140px;
+      display: flex;
+      align-items: flex-end;
+    }
+    .col .bar {
+      width: 100%;
+      background: var(--chart);
+      border-radius: 6px 6px 0 0;
+      min-height: 2px;
+    }
+    .col .cval {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
+    .col .clabel {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    blockquote.quote {
+      margin: 16px 0;
+      padding: 14px 18px 14px 20px;
+      border-left: 3px solid var(--accent);
+      background: #fbf8f4;
+      border-radius: 0 10px 10px 0;
+    }
+    blockquote.quote p { margin: 0 0 8px; }
+    blockquote.quote footer {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    ul.procon, ol.steps, ol.ops {
+      margin: 8px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    ul.procon li, ol.steps li, ol.ops li {
+      position: relative;
+      padding: 8px 0 8px 28px;
+    }
+    ul.pro.procon li::before, ul.con.procon li::before {
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 18px;
+    }
+    ul.pro.procon li::before { content: "+"; background: var(--pro-bg); color: var(--pro); }
+    ul.con.procon li::before { content: "−"; background: var(--con-bg); color: var(--con); }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 8px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card.pro { background: var(--pro-bg); border-color: #d5e8db; }
+    .card.con { background: var(--con-bg); border-color: #eddcd3; }
+    .card h3 { margin: 0 0 8px; }
+    ol.steps { counter-reset: step; }
+    ol.steps li { padding-left: 42px; margin-bottom: 10px; }
+    ol.steps li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 26px;
+    }
+    ol.steps .stitle { font-weight: 700; display: block; }
+    ol.steps .sdetail { color: var(--muted); font-size: 14.5px; }
+    ol.ops { counter-reset: op; }
+    ol.ops li { padding-left: 36px; margin-bottom: 8px; }
+    ol.ops li::before {
+      counter-increment: op;
+      content: counter(op) ".";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      color: var(--muted);
+      font-weight: 700;
+      width: 24px;
+    }
+    .sources {
+      display: grid;
+      gap: 8px;
+    }
+    .sources a {
+      display: block;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      background: #fff;
+    }
+    .sources a:hover { border-color: var(--accent); }
+    .sources .site {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sources .title { font-weight: 700; }
+    a.ext { color: var(--info); word-break: break-all; }
+    td a.ext { font-size: 12.5px; }
+    footer.note {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .top-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .top-link:hover { color: var(--accent); }
+    @media (max-width: 720px) {
+      header.hero, section.block { padding: 22px 18px; }
+      nav.toc ol { columns: 1; }
+      .split { grid-template-columns: 1fr; }
+      dl.props > div { grid-template-columns: 1fr; gap: 2px; }
+      table { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: #fff; }
+      .page { padding: 0; max-width: none; }
+      header.hero, section.block, nav.toc {
+        box-shadow: none;
+        border-color: #ddd;
+        break-inside: avoid;
+      }
+      a.ext { color: inherit; }
+    }
+    .delta { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    .delta.up { background: var(--pro-bg); color: var(--pro); }
+    .delta.flat { background: #efeae3; color: var(--muted); }
+    .delta.down { background: var(--con-bg); color: var(--con); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 8px 0 16px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 12px; background: #fff; }
+    .kpi .k { font-size: 12px; color: var(--muted); font-weight: 700; display: block; }
+    .kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; display: block; }
+    .kpi .d { font-size: 12px; color: var(--muted); }
+    @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+      th:first-child, td:first-child { min-width: 7.5em; white-space: nowrap; }
+    @media (max-width: 640px) { th:first-child, td:first-child { white-space: normal; min-width: 0; } }
+      .badge.new { background: var(--info-bg); color: var(--info); }
+    .badge.done { background: var(--pro-bg); color: var(--pro); }
+    .igshot { max-width: 100%; border: 1px solid var(--line); border-radius: 10px; display:block; margin: 8px 0 6px; }
+    .stack { display:flex; height: 22px; border-radius: 6px; overflow:hidden; border:1px solid var(--line); margin: 6px 0 4px; }
+    .stack span { display:block; height:100%; color:#fff; font-size:12px; line-height:22px; text-align:center; }
+  </style>
+</head>
+<body>
+<div class="page" id="top">
+  <header class="hero">
+    <p class="eyebrow">社内向けレポート（週次）</p>
+    <h1>BISTRO CAVA CAVA グルメサイト掲載・口コミ分析</h1>
+    <p class="summary">新宿区荒木町のBISTRO CAVA CAVA（ビストロ サヴァサヴァ）について、2026年12月12日（土）時点で取得できたグルメサイトの掲載・口コミ、X上の言及、公式Instagramの状況をまとめた週次レポートです。比較対象は前回（2026年12月10日版）です。数値と引用は確認できた出典のものだけです。取れなかった情報は「取得不可」とし、理由を添えています。</p>
+    <p class="meta">取得日時：2026年12月12日 08:42〜08:50ごろ（日本時間・Asia/Tokyo）。食べログ店舗ページは08:42に直接取得。Instagramは同日08:40ごろ、boxのブラウザでログインせずに確認した記録を使用／比較対象：2026年12月10日版レポート（バックアップ：BistroCAVACAVA_gourmet_report_backup_2026-12-12.html）</p>
+  </header>
+
+  <nav class="toc">
+    <h2>目次</h2>
+    <ol>
+      <li><a href="#s1"><span class="num">01</span>調査の要点</a></li>
+      <li><a href="#s2"><span class="num">02</span>前回からの変化</a></li>
+      <li><a href="#s3"><span class="num">03</span>店舗の確認</a></li>
+      <li><a href="#s4"><span class="num">04</span>サイト横断の評価</a></li>
+      <li><a href="#s5"><span class="num">05</span>食べログの詳細</a></li>
+      <li><a href="#s6"><span class="num">06</span>各サイトの掲載内容</a></li>
+      <li><a href="#s7"><span class="num">07</span>掲載内容の整合性</a></li>
+      <li><a href="#s8"><span class="num">08</span>掲載内容チェック</a></li>
+      <li><a href="#s9"><span class="num">09</span>口コミの傾向</a></li>
+      <li><a href="#s10"><span class="num">10</span>X上の言及</a></li>
+      <li><a href="#s11"><span class="num">11</span>公式Instagramの状況</a></li>
+      <li><a href="#s12"><span class="num">12</span>強みと課題</a></li>
+      <li><a href="#s13"><span class="num">13</span>改善提案</a></li>
+      <li><a href="#s14"><span class="num">14</span>取得不可・要確認</a></li>
+      <li><a href="#s15"><span class="num">15</span>主な出典</a></li>
+    </ol>
+  </nav>
+
+  <section class="block" id="s1">
+    <h2>調査の要点</h2>
+    <div class="callout">
+      <p class="lead">食べログは店舗点数3.29（±0）・口コミ51人（±0）・保存4,190人（+15）・写真454枚（±0）でした。新しい口コミ・店舗返信はありません。いちばん急ぐのは今週も、年末年始の営業案内がグルメサイトのどこにも載っていないことです。年内最終営業日（12/26・土）まで2週間です。</p>
+      <p>Instagramの12月1日の投稿には「26日土曜日が本年最終営業日となります」とありますが、食べログ・公式・一休・ぐるなびには年内最終日も年始の営業開始日も書かれていません（Rettyは検索インデックス上で「年末年始（要確認）」のまま）。ノエルコース（12/24・25）も、食べログ・AutoReserve・Instagram以外には載っていません。</p>
+    </div>
+    <p>食べログは、2026年12月12日08:42に店舗ページ本体から直接読んだ値で、店舗点数3.29（前回3.29、±0）、口コミ51人（±0）、保存4,190人（前回4,175人、+15）、写真454枚（±0）です。評価平均ページ（総合3.90、項目別平均、点数分布）も同時刻に取り直し、前回と同じでした。口コミ一覧は「全55件」のままで、訪問月がいちばん新しい投稿は2026年10月、店舗返信の最新日付も2026年11月4日のままです。</p>
+    <p>前回（12/10）の指摘は、今週修正を確認できたものがありません。コース一覧（更新日2026/12/05）・料理メニュー（2026/12/04）・ランチメニュー（2026/07/11）の更新日表示も前回と同じです。今週新しく見つかったのは、食べログ料理メニューの「茨城県産 三右衛門豚 こめかみの赤ワイン煮込み」の説明文が「仔羊の肩肉と白いんげん豆がたっぷり。ボリューミーな煮込み料理」になっており、料理名と説明が合っていない点です（同じ説明文はAutoReserveでは別の品「蝦夷直」の下に出ています）。</p>
+    <p>一休.comレストランは総合表示4.38・クチコミ4件、ぐるなびは口コミ7件（すべて2019年）、AutoReserveは3.17（4件）で、前回から変わっていません。Rettyはライブ取得ができず（JavaScriptの確認画面）、検索インデックス上の表示はおすすめ度100%・口コミ3件のままです。ホットペッパーは東京で「サヴァサヴァ」を検索して0件、PayPayグルメは今回も取得不可（403）でした。X上でこの店に触れた投稿は、12月1日以降の検索で0件です。Instagram（@bistro.cavacava）はフォロワー858人（前回858人、±0／11/25基準859人から−1）、最終投稿は12月5日（取得時点で7日前）です。</p>
+  </section>
+
+  <section class="block" id="s2">
+    <h2>前回からの変化</h2>
+    <p class="caption">前回値は2026年12月10日版レポートです。今週値は2026年12月12日08:42〜08:50ごろに各サイトのページを直接取得した値です。食べログの点数・口コミ人数・保存人数は店舗ページのHTMLから読み、評価平均ページ・口コミ一覧とも照合しました。検索結果の抜粋やキャッシュは使っていません（検索インデックスの食べログ表示は「保存4140人」「3.30」など古い値で、採用していません）。</p>
+    <div class="kpis">
+      <div class="kpi"><span class="k">食べログ 店舗点数</span><span class="v">3.29</span><span class="d">前回 3.29 <span class="delta flat">±0</span></span></div>
+      <div class="kpi"><span class="k">食べログ 口コミ</span><span class="v">51人</span><span class="d">前回 51人 <span class="delta flat">±0</span></span></div>
+      <div class="kpi"><span class="k">食べログ 保存</span><span class="v">4,190人</span><span class="d">前回 4,175人 <span class="delta up">+15</span></span></div>
+      <div class="kpi"><span class="k">食べログ 写真</span><span class="v">454枚</span><span class="d">前回 454枚 <span class="delta flat">±0</span></span></div>
+    </div>
+    <table>
+      <thead><tr><th>項目</th><th class="num">前回（12/10）</th><th class="num">今週（12/12）</th><th>変化</th></tr></thead>
+      <tbody>
+        <tr><td>食べログ ユーザー総合平均</td><td class="num">3.90</td><td class="num">3.90</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ 項目平均（味/サービス/雰囲気/酒/CP）</td><td class="num">3.78/3.57/3.72/3.81/3.31</td><td class="num">3.78/3.57/3.72/3.81/3.31</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ 点数分布（5.0/4.5台/4.0台/3.5台/3.0台/1.5台）</td><td class="num">6/4/15/18/7/1</td><td class="num">6/4/15/18/7/1</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ 写真内訳（料理/ドリンク/内観/外観）</td><td class="num">368/52/10/13</td><td class="num">368/52/10/13</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ 口コミ一覧の件数</td><td class="num">全55件</td><td class="num">全55件</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ 店舗返信の最新日付</td><td class="num">2026/11/04</td><td class="num">2026/11/04</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>食べログ コース・料理・ランチの更新日</td><td>12/05・12/04・07/11</td><td>12/05・12/04・07/11</td><td>変化なし</td></tr>
+        <tr><td>一休 総合表示・クチコミ</td><td class="num">4.38・4件</td><td class="num">4.38・4件</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>Retty おすすめ度・口コミ</td><td class="num">100%・3件</td><td class="num">100%・3件（検索インデックス）</td><td>ライブ取得不可。インデックス上は変化なし</td></tr>
+        <tr><td>ぐるなび 口コミ</td><td class="num">7件（2019年）</td><td class="num">7件（2019年）</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>AutoReserve 評価</td><td class="num">3.17・4件</td><td class="num">3.17・4件</td><td><span class="delta flat">±0</span>（古い品名も残ったまま）</td></tr>
+        <tr><td>ヒトサラ</td><td>新宿三丁目の旧住所</td><td>新宿三丁目の旧住所</td><td>変化なし</td></tr>
+        <tr><td>Google 評点（件数）</td><td class="num">4.3（31件）※二次情報</td><td class="num">4.3（31件）※二次情報</td><td><span class="delta flat">±0</span>（こよいのワインは4.3・27件のまま）</td></tr>
+        <tr><td>X 言及</td><td class="num">0件（10/1以降）</td><td class="num">0件（12/1以降）</td><td><span class="delta flat">±0</span></td></tr>
+        <tr><td>Instagram フォロワー／フォロー中</td><td class="num">858／403</td><td class="num">858／402</td><td><span class="delta flat">±0</span>／<span class="delta down">−1</span></td></tr>
+        <tr><td>Instagram 最終投稿</td><td class="num">2026/12/05</td><td class="num">2026/12/05</td><td>新しい投稿なし（取得時点で7日）</td></tr>
+        <tr><td>Instagram 12/5投稿のいいね</td><td class="num">8（参考値）</td><td class="num">10</td><td><span class="delta up">+2</span>（今週はog:descriptionの「いいね」表記で確認）</td></tr>
+      </tbody>
+    </table>
+    <p>数値で動いたのは、食べログの保存（+15人）、Instagramのフォロー中（−1）、12/5投稿のいいね（+2）だけです。前回は12月10日の取得で、今回まで2日しか空いていないため、口コミ・掲載内容に変化がないのは自然な範囲です。</p>
+  </section>
+
+  <section class="block" id="s3">
+    <h2>店舗の確認</h2>
+    <p>対象は新宿区荒木町の <strong>BISTRO CAVA CAVA（ビストロ サヴァサヴァ）</strong> です。公式サイトはマルゴグループ（MARUGO-s）のオフィシャルサイトにリンクしており、同グループの店舗と判断しています。食べログでは2020年8月20日オープン、「新宿区新宿3-20-6」から移転と表示されています。名古屋の「サヴァサヴァ」、靴店「あしながおじさん/サヴァサヴァ」、米国のCAVA Group、Juice=Juiceの楽曲など、名前が似ているものは別物として除外しました。</p>
+    <dl class="props">
+      <div><dt>店名</dt><dd>BISTRO CAVA CAVA（ビストロ サヴァサヴァ）。公式サイトの表記は「BISTRO CAVA,CAVA」</dd></div>
+      <div><dt>住所</dt><dd>〒160-0007 東京都新宿区荒木町9-7 ナオビル1F</dd></div>
+      <div><dt>電話</dt><dd>公式・一休・Retty・トレタ：03-6457-4938。食べログの予約欄：050-5589-3178、ぐるなび：050-5488-9350</dd></div>
+      <div><dt>最寄駅</dt><dd>公式は丸ノ内線 四谷三丁目駅徒歩4分、都営新宿線 曙橋駅徒歩5分</dd></div>
+      <div><dt>営業時間（公式）</dt><dd>金・土 11:30-15:00［L.O. 14:00］、火〜土 17:00-23:00［L.O. 22:00／コースL.O. 21:00］。定休日：日・月</dd></div>
+      <div><dt>コース（公式）</dt><dd>Aコース（8品）￥10,000、Bコース（6品）￥8,000。ワインペアリング＋5,000〜（総量約350ml）</dd></div>
+      <div><dt>予約</dt><dd>公式サイトの「ウェブ予約」（トレタ）。トレタのページには「席種のご指定はできません」とあります</dd></div>
+    </dl>
+  </section>
+
+  <section class="block" id="s4">
+    <h2>サイト横断の評価</h2>
+    <p class="caption">評点の尺度はサイトごとに違うので、数値を横並びで比べてはいません。Googleはマップ本体ではなく、二次サイトの記載です。</p>
+    <table>
+      <thead><tr><th>サイト</th><th>評点</th><th>口コミ</th><th>掲載状況（12/12）</th></tr></thead>
+      <tbody>
+        <tr><td>食べログ</td><td>店舗3.29／平均3.90</td><td>51人</td><td>写真454枚・保存4,190人。店舗返信あり（最新2026/11/04）。コース・料理メニューは12月版（12/05・12/04更新）</td></tr>
+        <tr><td>一休.comレストラン</td><td>4.38</td><td>4件</td><td>現行住所。写真16枚。料理・味4.50、雰囲気4.50、サービス4.38、コスパ4.63。営業時間は夜だけ。curlは403のため公開表示の取得で確認。コースの中身は取得不可</td></tr>
+        <tr><td>楽天ぐるなび</td><td>総合点の記載なし</td><td>7件（2019年）</td><td>現行住所。営業時間は夜だけ。「飲み放題メニューあり」「ドリンクの持込可」の表記が残る</td></tr>
+        <tr><td>Retty</td><td>おすすめ度100%（検索インデックス）</td><td>3件</td><td>ライブ取得不可（JavaScript確認画面／WebFetchは406）。検索インデックス上は最終更新2025年2月26日、ランチ「営業時間外」、休業欄「年末年始（要確認）」</td></tr>
+        <tr><td>ヒトサラ</td><td>記載なし</td><td>—</td><td>新宿3-20-6の旧店舗情報のまま</td></tr>
+        <tr><td>AutoReserve</td><td>3.17</td><td>4件</td><td>【12月】コースとノエルコースは掲載。アラカルトに「蝦夷直」「ひうじ」「秋鮭のリエット」が残る。グラスワイン「常時４～５種類」</td></tr>
+        <tr><td>Googleマップ</td><td>4.3（二次情報）</td><td>31件（二次情報）</td><td>Taveriは4.3・31件（Taveriスコア4.11）。こよいのワインは4.3・27件。マップ本体は取得不可</td></tr>
+        <tr><td>ホットペッパー</td><td colspan="2">掲載なし</td><td>東京で「サヴァサヴァ」を検索して0件（前回と同じ）</td></tr>
+        <tr><td>PayPayグルメ／TripAdvisor／OZmall</td><td colspan="2">掲載確認できず</td><td>PayPayグルメは検索ページが403で取得不可。ウェブ検索でも3サイトとも店舗ページは見つかっていません</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="block" id="s5">
+    <h2>食べログの詳細</h2>
+    <p>店舗点数3.29・口コミ51人・保存4,190人は、2026年12月12日08:42に店舗ページ本体から直接読んだ値です。評価平均ページでも、点数3.29・口コミ51人・保存4,190人の表示と分布を照合しました。写真454枚は店舗ページのリンク表示「写真 454」です（料理368、ドリンク52、内観10、外観13）。</p>
+    <ul>
+      <li><strong>店舗点数</strong>3.29（前回3.29、±0）</li>
+      <li><strong>口コミ</strong>51人（前回と同じ）。口コミ一覧の表示は「全55件」で、同じ人の複数投稿を含みます</li>
+      <li><strong>保存</strong>4,190人（前回4,175人、+15）</li>
+      <li><strong>写真</strong>454枚（前回と同じ）</li>
+    </ul>
+    <h3>ユーザー評価の平均</h3>
+    <p class="caption">評価平均ページの注記は「ユーザーの皆様が投稿された評価の単純平均」です。お店の点数3.29とは算出方法が違います。前回と同じ値です。</p>
+    <div class="chart-card">
+      <p class="chart-label">項目別の平均（5点満点）</p>
+      <p class="axis-note">バーの長さは、5.00を100%としたときの比率です。</p>
+      <div class="hbar"><span class="name">総合</span><div class="track"><div class="fill" style="width:78.0%"></div></div><span class="val">3.90</span></div>
+      <div class="hbar"><span class="name">酒・ドリンク</span><div class="track"><div class="fill" style="width:76.2%"></div></div><span class="val">3.81</span></div>
+      <div class="hbar"><span class="name">料理・味</span><div class="track"><div class="fill" style="width:75.6%"></div></div><span class="val">3.78</span></div>
+      <div class="hbar"><span class="name">雰囲気</span><div class="track"><div class="fill" style="width:74.4%"></div></div><span class="val">3.72</span></div>
+      <div class="hbar"><span class="name">サービス</span><div class="track"><div class="fill" style="width:71.4%"></div></div><span class="val">3.57</span></div>
+      <div class="hbar emphasis"><span class="name">コスパ</span><div class="track"><div class="fill" style="width:66.2%"></div></div><span class="val">3.31</span></div>
+    </div>
+    <h3>点数の分布</h3>
+    <p class="caption">評価平均ページの「各ユーザーが投稿した総合評価の分布」（51人）です。前回と同じです。</p>
+    <div class="chart-card">
+      <p class="chart-label">ユーザー総合評価の分布（人）</p>
+      <div class="cols">
+        <div class="col"><span class="cval">6</span><div class="bar-wrap"><div class="bar" style="height:33.3%"></div></div><span class="clabel">5.0</span></div>
+        <div class="col"><span class="cval">4</span><div class="bar-wrap"><div class="bar" style="height:22.2%"></div></div><span class="clabel">4.5–4.9</span></div>
+        <div class="col"><span class="cval">15</span><div class="bar-wrap"><div class="bar" style="height:83.3%"></div></div><span class="clabel">4.0–4.4</span></div>
+        <div class="col"><span class="cval">18</span><div class="bar-wrap"><div class="bar" style="height:100%"></div></div><span class="clabel">3.5–3.9</span></div>
+        <div class="col"><span class="cval">7</span><div class="bar-wrap"><div class="bar" style="height:38.9%"></div></div><span class="clabel">3.0–3.4</span></div>
+        <div class="col"><span class="cval">0</span><div class="bar-wrap"><div class="bar" style="height:1.4%"></div></div><span class="clabel">2.5–2.9</span></div>
+        <div class="col"><span class="cval">0</span><div class="bar-wrap"><div class="bar" style="height:1.4%"></div></div><span class="clabel">2.0–2.4</span></div>
+        <div class="col"><span class="cval">1</span><div class="bar-wrap"><div class="bar" style="height:5.6%"></div></div><span class="clabel">1.5–1.9</span></div>
+        <div class="col"><span class="cval">0</span><div class="bar-wrap"><div class="bar" style="height:1.4%"></div></div><span class="clabel">1.0–1.4</span></div>
+      </div>
+    </div>
+    <h3>利用金額（口コミ集計）</h3>
+    <p>店舗ページの「予算（口コミ集計）」は夜￥10,000〜￥14,999です。店舗が掲げる予算（夜￥8,000〜￥9,999、昼￥2,000〜￥2,999）より、口コミ上の夜の実勢は高めです。最新10件の内訳は前回（￥10,000〜￥14,999が4件、￥8,000〜￥9,999が2件、￥3,000〜￥3,999と￥4,000〜￥4,999が各1件）から、新しい口コミがないため変わっていないとみられます（今回の取得ページでは件数の内訳部分を読み取れていません）。</p>
+    <h3>コース・メニュー（今週の掲載）</h3>
+    <p>コース一覧（更新日表示2026/12/05）は前回と同じで、「【12月】Aコース８品 自家製パン付き」10,000円、「【12月】Bコース6品 自家製パン付き」8,000円、「【12月】Aコース８品 ワインペアリング7杯付き」15,000円、「【12月】Bコース6品 ワインペアリング6杯付き」13,000円、「【12月24.25日限定】ノエルコース 9品」15,000円（2〜4名様）です。ノエルコースの説明は「BISTRO CAVA CAVAがお届けする2日間だけの特別コース。」の1文だけです。料理メニュー（2026/12/04）には三重県産 美熊野牛ランプ肉の炭火焼き（100g）4,500円、冬の海の幸のテリーヌ1,600円、百合根とカリフラワーのポタージュ1,300円、仔羊と鴨のカスレ2,800円などが載っています。ランチメニュー（2026/07/11）は本日のリゾット1,800円、本日のお魚料理2,200円、仔羊と鴨のカスレ2,500円で、前回と同じです。</p>
+    <h3>PR文・こだわり（今週）</h3>
+    <p>PR見出しは「隠れ家ビストロ＆ワインバー！四谷三丁目＆曙橋駅から徒歩5分」、本文冒頭は「【12月24日・25日は特別ノエルコースをご用意！】」で前回と同じです。こだわり欄は「特別ノエルコースもご用意！」「半個室席【予約必須】」「ライブ感のあるカウンター席」の3件で、ノエル欄の誤字（「12月24日4・25日」「ご用意しておします」）も残っています。</p>
+  </section>
+
+  <section class="block" id="s6">
+    <h2>各サイトの掲載内容</h2>
+    <h3>一休.comレストラン</h3>
+    <p>店舗ページ・クチコミページとも、curlでは403だったため公開表示の取得（WebFetch）に切り替えて確認しました。現行の荒木町住所、予算8,000円〜9,999円、座席「18席（半個室1室）」、チャージ「チャージ代として500円頂戴致します。」、キャンセル料「なし」、QRコード決済不可、子どもの同伴は年齢制限なしで、前回と同じです。営業時間は「【火～土】 17：00～23：00（22：00）」だけで、金・土のランチがありません。クチコミは総合4.38（料理・味4.50、雰囲気4.50、サービス4.38、コスパ4.63）、4件（2026/08/23、08/02、07/15、2025/07/24）で新しい投稿はありません。コース欄の中身は今週も取得できませんでした。</p>
+    <h3>楽天ぐるなび</h3>
+    <p>前回と同じです。営業時間「火～土 17:00～23:00（L.O.22:00）」でランチなし、平均予算7,500円、総席数18席、「テーブル個室あり（1室/3名～6名様用/扉・壁あり）」、メニューのサービス欄に「飲み放題メニューあり」「ドリンクの持込可」、電話050-5488-9350、キャンセル欄はコース予約で当日100%（連絡なし）／50%（連絡あり）、席のみ予約で4,000円／2,000円。紹介文は「半個室」、こだわり欄は「3～6名席の完全個室」です。口コミは全7件（2019/5/22と2019/12/12）で、移転前の時期の投稿です。</p>
+    <h3>Retty</h3>
+    <p>店舗ページはcurlではJavaScriptの確認画面（Client Challenge）しか返らず、WebFetchは406でした。ライブの表示は<strong>取得不可</strong>です。検索インデックス上の表示（取得日不明）では、おすすめ度100%（Excellent 5）、口コミ3件、「行った」5人、最新口コミ2024年6月24日、最終更新2025年2月26日 19:27、予算「ランチ：営業時間外」、休業欄「毎週月曜日 毎週日曜日 店休日はお店に確認 年末年始（要確認）」、コース提供期間「02月26日〜」で、前回の記録と同じです。</p>
+    <h3>ヒトサラ</h3>
+    <p>hitosara.com/0006081068 は、住所「東京都新宿区新宿3-20-6 wamall FSビル4F」、「JR各線 新宿駅 徒歩2分」、ランチ11:30〜15:00・ディナー17:00〜00:00、「着席:36人」と、移転前の情報のままです。</p>
+    <h3>AutoReserve</h3>
+    <p>評価3.17（4件）、予算JPY 2,500〜14,000、営業時間は公式と同じ（金・土は昼夜）。コースは【12月】A・B各2プランとノエルコース（JPY 15,000）が載っています。アラカルトには「秋鮭のリエット」「北海道産 蝦夷直と季節のフルーツの炭火焼き」「八幡平ひうじのブレゼ」が残り、「蝦夷直」の下に「仔羊の肩肉と白いんげん豆がたっぷり。ボリューミーな煮込み料理」という別料理の説明が付いています。グラスワインは「グラスで常時４～５種類」です。運営主体（店舗の登録か、他サイト情報の集約か）は確認できていません。</p>
+    <h3>公式サイト・予約</h3>
+    <p>公式サイトは前回と同じです。コース価格（Aコース￥10,000、Bコース￥8,000）、営業時間、個室（「4～6名席の完全個室のプライベートサロン」）、キャンセル規定（当日はお食事代100%、貸切は段階制）に変更はなく、ノエルコース・12月のコース・年末年始の営業の案内は見つかりませんでした。トレタの予約ページの注意書き（「予約不可のお日にちでも、店舗に直接お問い合わせいただければお席がご用意できることがあります」「席種のご指定はできません」）も同じです。</p>
+    <h3>Google（二次情報）・その他</h3>
+    <p>TaveriではGoogleの星4.3（31件）、Taveriスコア4.11、こよいのワインはGoogleの評価4.3（27件）で、前回と同じです。地図検索サービスのインデックス（2026-11-26付）でも4.3（31件）、営業時間は公式どおり（金・土は昼夜）でした。Googleマップ本体は今週も読み取れていません。</p>
+  </section>
+
+  <section class="block" id="s7">
+    <h2>掲載内容の整合性</h2>
+    <p class="caption">公式サイトを基準に、食い違っている項目をまとめています。今週新しく見つかったものには「今週」と書いています。</p>
+    <table>
+      <thead><tr><th>項目</th><th>公式サイト</th><th>食い違い</th></tr></thead>
+      <tbody>
+        <tr><td>年内最終営業・年始の開始日</td><td>記載なし</td><td>Instagram 12/1の投稿だけに「26日土曜日が本年最終営業日」。食べログ・公式・一休・ぐるなび・AutoReserveには年内最終日も年始の営業開始日もない。Rettyは「年末年始（要確認）」（検索インデックス）。年始の開始日はInstagramを含めどこにも見当たらない</td></tr>
+        <tr><td>ノエルコース</td><td>記載なし</td><td>食べログ・AutoReserve・Instagramに「12/24・25限定」。価格15,000円・9品・2〜4名様は食べログだけに明記（Instagramは価格なし）。公式・一休・ぐるなび・Rettyにはない</td></tr>
+        <tr><td>12月コース</td><td>「月替わり」とだけ記載</td><td>食べログ・AutoReserveは【12月】。Instagram 12/5に12月コース（肉料理：美熊野牛の炭火焼き）。Rettyは「MENU B」（2025年2月）のまま。一休は中身を確認できず</td></tr>
+        <tr><td>金・土のランチ</td><td>11:30-15:00（L.O. 14:00）</td><td>一休・ぐるなびは夜だけ、Rettyは「ランチ：営業時間外」。Instagramプロフィールは「ランチ 11:30-14:00 (金曜・土曜)」、投稿末尾の定型文は夜（17:00～23:00）だけ。食べログ・AutoReserveは公式どおり</td></tr>
+        <tr><td>料理名と説明文（今週）</td><td>—</td><td>食べログ「茨城県産 三右衛門豚 こめかみの赤ワイン煮込み」2,600円の説明が「仔羊の肩肉と白いんげん豆がたっぷり。ボリューミーな煮込み料理」。AutoReserveでは同じ説明が「北海道産 蝦夷直…」の下にある</td></tr>
+        <tr><td>予約方法・電話</td><td>「ウェブ予約」（トレタ）、03-6457-4938</td><td>Instagramは「ご予約・お問い合わせはDMまたはお電話にてどうぞ」で、ウェブ予約はプロフィールのリンク（x.gd/cavacava）だけ。食べログの予約電話は050-5589-3178、ぐるなびは050-5488-9350</td></tr>
+        <tr><td>キャンセル規定</td><td>当日キャンセルはお食事代100%（貸切は段階制）</td><td>ぐるなびは席のみ予約で4,000円／2,000円、コース予約で100%／50%。一休は「キャンセル料：なし」。食べログの公開ページには記載がない</td></tr>
+        <tr><td>個室の呼び方・人数</td><td>「4～6名席の完全個室」</td><td>食べログ「個室 有（6人可）」「半個室あり」「貸切 不可」、一休「18席（半個室1室）」、ぐるなびのこだわり欄は「3～6名席の完全個室」、Rettyは「4人用」。Instagramは「個室（4名様～/最大6名様・3名以下は要相談）」で公式と一致</td></tr>
+        <tr><td>徒歩分数</td><td>四谷三丁目4分、曙橋5分</td><td>食べログは四ツ谷3丁目5分・曙橋3分、PR見出しは「徒歩5分」。ぐるなびはどちらも5分。Rettyは曙橋3分・四谷三丁目4分</td></tr>
+        <tr><td>アラカルト</td><td>オリーブ￥700（イタリア産）、パテ・ド・カンパーニュ￥900、近江牛￥3,800、愛媛県産真鯛￥2,200</td><td>食べログ（12/4更新）はオリーブ600円、パテ・ド・ボー・バスク1,500円、佐賀県産黒毛和牛もも肉3,500円、愛知県産真鯛2,400円。公式のアラカルトは冬の品に入れ替わっていない</td></tr>
+        <tr><td>グラスワイン</td><td>日替わり「6～12種類前後」</td><td>食べログ「常時15種類程度」、AutoReserve「常時４～５種類」</td></tr>
+        <tr><td>ドリンク持込</td><td>記載なし</td><td>食べログ「ドリンク持込可」、ぐるなび「ドリンクの持込可」。一方、食べログの備考は「ワンドリンクのご注文をお願いしております」。持込の条件（持込料など）はどこにも書かれていない</td></tr>
+        <tr><td>所在地</td><td>荒木町9-7</td><td>ヒトサラは新宿3-20-6のまま</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="block" id="s8">
+    <h2>掲載内容チェック</h2>
+    <p>2026年12月12日 08:42〜08:50ごろ（日本時間・Asia/Tokyo）に、公式サイトと各媒体の公開ページを取り直し、社内ガイド（2026-11-21版：特長ワードの扱い、広告表現、価格・品数・飲み放題・営業時間・席・アクセスの食い違い）と、CAVACAVA週報手順書の5手順に沿って点検しました。公式Instagramのプロフィール・キャプション（同日08:40ごろの記録）との食い違いも含めています。引用はページ上で確認できた文言だけです。</p>
+    <p>基準は公式サイトの公開情報です。管理画面には入っていないため、食べログ「特長ワード」の登録内容は確認できていません。公開ページに「お店の特長ワード」という欄は見当たりません。店舗ページ下部の「お店のキーワード」（シャンパン、肉、四谷三丁目、曙橋、荒木町）が特長ワードなのか自動抽出なのかは公開ページからは分かりません。駅名・エリア名は検索軸と重なるため、特長ワードに設定されていないか管理画面での確認を勧めます（登録されていると断定はしません）。</p>
+    <p><strong>NGワードの結果：</strong>「No.1」「日本一」「世界一」「業界初」「極上」「最上級」「絶品」「唯一」「最安」などは、公式・食べログ（店舗・コース・料理・ランチ）・一休・ぐるなび・ヒトサラ・AutoReserveの店側の文章にはありませんでした（Rettyはライブ取得不可）。「絶品」「最高」は口コミ（投稿者の文）にだけ出ています。食べログのPR本文（表示部分）に予約方法・営業時間は書かれていません。検索順位や予約への効果は測定していません。</p>
+    <table>
+      <thead><tr><th>媒体</th><th>欄</th><th>現在の記載</th><th>問題の可能性</th><th>修正案</th><th>重要度</th></tr></thead>
+      <tbody>
+        <tr><td>食べログ／公式／一休／ぐるなび／Retty／Instagram</td><td>年末年始の営業案内</td><td>Instagram 12/1「26日土曜日が本年最終営業日となります。」。ほかの媒体には年内最終日も年始の営業開始日も記載なし。Rettyは「年末年始（要確認）」（検索インデックス）</td><td><span class="badge mid">継続</span> 未修正。12/26まで2週間。年始の開始日はInstagramにもなく、予約・問い合わせの食い違いにつながる</td><td>年内最終営業日と年始の営業開始日を決め、食べログ（営業時間欄の案内。3月の案内と差し替え）・公式・一休・ぐるなびに同じ文言で載せる。Instagramでも年始の開始日を告知する</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>ヒトサラ</td><td>住所・営業・席</td><td>「東京都新宿区新宿3-20-6 wamall FSビル4F」「ディナー 17:00～00:00 (L.O.23:00)」「着席:36人」「JR各線 新宿駅 徒歩2分」</td><td><span class="badge mid">継続</span> 未修正。移転前の情報のまま。旧住所へ案内してしまうおそれ</td><td>ヒトサラで移転処理するか、荒木町の情報に差し替える</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>一休／ぐるなび／Retty</td><td>営業時間・ランチ</td><td>一休「【火～土】 17：00～23：00（22：00）」、ぐるなび「火～土 17:00～23:00（L.O.22:00）」、Retty「ランチ：営業時間外」（検索インデックス）</td><td><span class="badge mid">継続</span> 未修正。公式の金・土ランチが抜けている</td><td>金・土 11:30〜15:00（L.O. 14:00）を追加する</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>食べログ</td><td>コース本文の品数</td><td>「【12月】Bコース6品 自家製パン付き」「【12月】Bコース6品 ワインペアリング6杯付き」の本文に「旬の食材を使用した8品と」</td><td><span class="badge mid">継続</span> 未修正。タイトル6品・本文8品。AutoReserveにも同じ本文</td><td>本文の品数をタイトルとそろえる</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>ぐるなび</td><td>メニューのサービス</td><td>「飲み放題メニューあり」「ドリンクの持込可」</td><td><span class="badge mid">継続</span> 未修正。公式に飲み放題の記載がなく、時間・料金・条件もない</td><td>提供していなければ外す。提供しているなら条件を書く</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>食べログ</td><td>営業時間（期間限定の案内）</td><td>「■ ３月の営業時間のご案内■ イベント出店のため、3/10～3/29の期間中のディナータイムが18時オープンとなります。」（「お店が更新（2026/02）」）</td><td><span class="badge mid">継続</span> 未修正。終わった臨時案内が残っている</td><td>削除し、年末年始の案内に差し替える</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>食べログ</td><td>料理メニュー（産地・価格）</td><td>「ミックスオリーブ 600円」「フランス産 パテ・ド・ボー・バスク 1,500円」「愛知県産 真鯛のポワレ 2,400円」「佐賀県産 黒毛和牛もも肉の炭火焼き 3,500円」</td><td><span class="badge mid">継続</span> 未修正。公式（イタリア産オリーブ￥700、茨城県産パテ￥900、愛媛県産真鯛￥2,200、滋賀県産近江牛￥3,800）と違う。古いのは公式側の可能性もある</td><td>いま出している内容に合わせて公式と食べログの両方を更新。月替わりなら注記を入れる</td><td><span class="badge high">高</span></td></tr>
+        <tr><td>食べログ／AutoReserve</td><td>料理メニューの説明文</td><td>食べログ「茨城県産 三右衛門豚 こめかみの赤ワイン煮込み 2,600円」の説明「仔羊の肩肉と白いんげん豆がたっぷり。ボリューミーな煮込み料理」。AutoReserveでは同じ説明が「北海道産 蝦夷直と季節のフルーツの炭火焼き」の下</td><td><span class="badge new">今週</span> 料理名（豚こめかみ）と説明（仔羊・白いんげん豆＝カスレの説明とみられる）が合わない。食材の誤認やアレルギー確認の混乱につながりうる</td><td>こめかみ煮込みの説明に差し替え、仔羊と白いんげん豆の説明はカスレ側へ移す</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>公式／一休／ぐるなび／Retty</td><td>ノエルコース（12/24・25）</td><td>食べログ・AutoReserveに「【12月24.25日限定】ノエルコース」15,000円。Instagram 12/1「24日･25日は2日間限定のノエルコースをご用意いたします」（価格なし）。公式・一休・ぐるなび・Rettyには記載なし</td><td><span class="badge mid">継続</span> 未修正。食べログ説明文は「2日間だけの特別コース。」の1文だけ</td><td>公式・一休・ぐるなびにも同じ価格・人数条件で掲載し、食べログの説明に内容を加える。12/26以降は外す</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>AutoReserve</td><td>メニュー・グラスワイン</td><td>「秋鮭のリエット」「北海道産 蝦夷直と季節のフルーツの炭火焼き」「八幡平ひうじのブレゼ」。「グラスで常時４～５種類」</td><td><span class="badge mid">継続</span> 未修正。食べログでは消えた古い品名が残る。グラスワイン数が食べログ（15種類程度）・公式（6〜12種類前後）と違う</td><td>店舗側の登録なら12月のメニューと正しい品名に直す。他サイト由来なら修正依頼先を確認する</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>公式／ぐるなび／一休</td><td>キャンセル規定</td><td>公式「当日のキャンセルはキャンセル料（お食事代100%）」。ぐるなび「席のみ予約…連絡なし 4000円／連絡あり 2000円」。一休「キャンセル料 なし」</td><td><span class="badge mid">継続</span> 未修正。媒体ごとに違い、トラブルになりうる</td><td>公式の規定にそろえ、一休・ぐるなびを直す。食べログにも記載を検討</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>各媒体</td><td>個室・席数・貸切</td><td>公式「4～6名席の完全個室」、食べログ「18席（カウンター12席テーブル1席）」「半個室あり」「貸切 不可」、一休「18席（半個室1室）」、ぐるなび「3～6名席の完全個室」、Retty「4人用」。公式は「貸切をご希望の際には…お気軽にお問い合わせください」</td><td><span class="badge mid">継続</span> 未修正。個室の形態・人数、貸切の可否が媒体ごとに違う</td><td>公式で1つの定義を決め、各媒体をそろえる</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>公式／食べログ／ぐるなび</td><td>アクセス（徒歩分数）</td><td>食べログ「四ツ谷3丁目駅から徒歩5分」「曙橋駅から徒歩3分」、PR見出し「四谷三丁目＆曙橋駅から徒歩5分」、ぐるなび「四谷三丁目駅 徒歩5分」「曙橋駅 徒歩5分」</td><td><span class="badge mid">継続</span> 未修正。公式（四谷三丁目4分・曙橋5分）と違う</td><td>公式の分数にそろえる</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>一休／ぐるなび／食べログ</td><td>チャージ・子ども・決済・持込</td><td>一休「チャージ代として500円頂戴致します。」「年齢制限：なし」、食べログ「ディナータイム時、アラカルトをご利用のお客様はチャージ代として500円」「ドリンク持込可」、ぐるなび「ドリンクの持込可」</td><td><span class="badge mid">継続</span> 未修正。チャージの対象が一休では限定なし。持込可の条件が書かれず、備考の「ワンドリンクのご注文」とも合わせにくい</td><td>公式に条件を書き、一休のチャージ文に「ディナーのアラカルト時」を加える。持込の可否・持込料を確認して統一</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>Retty</td><td>コース</td><td>「MENU B」「コース提供期間: 02月26日〜」「最終更新 2025年02月26日」（検索インデックス）</td><td><span class="badge mid">継続</span> 未修正（ライブ未確認）。情報が古い</td><td>現行のコース名・品数に更新する</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>食べログ／公式</td><td>グラスワイン数・ランチ名</td><td>食べログ「グラスワインは常時15種類程度ご用意」。ランチメニュー（2026/07/11）「仔羊と鴨のカスレ 2,500円」</td><td><span class="badge mid">継続</span> 未修正。公式は「6～12種類前後」「本日のお肉ランチ ¥2,500」</td><td>公式に合わせる</td><td><span class="badge mid">中</span></td></tr>
+        <tr><td>食べログ</td><td>こだわり（ノエル）本文</td><td>「12月24日4・25日は特別ノエルコース（\15,000）をご用意しておします！…コース内容・¥8,000（メインは魚または肉から選択）・¥10,000（贅沢なフルコース）…」</td><td><span class="badge mid">継続</span> 未修正。誤字と、通常コースの文の混入</td><td>誤字を直し、ノエルコース自体の内容に差し替える</td><td><span class="badge low">低</span></td></tr>
+        <tr><td>Instagram</td><td>営業時間（プロフィールと定型文）</td><td>プロフィール「ランチ 11:30-14:00 (金曜・土曜)／ディナー 17:00-23:00／定休日 日曜・月曜」。投稿末尾「●営業時間 17:00～23:00 （L.O.22:00）」だけ</td><td><span class="badge mid">継続</span> 未修正。同じアカウント内で食い違い。「11:30-14:00」は公式のL.O.とみられる</td><td>定型文に金・土ランチを加え、プロフィールも公式の書き方（L.O.明記）にそろえる</td><td><span class="badge low">低</span></td></tr>
+        <tr><td>Instagram</td><td>予約案内</td><td>「ご予約・お問い合わせはDMまたはお電話にてどうぞ。」。プロフィール「ご予約こちらから↓ x.gd/cavacava」</td><td><span class="badge mid">継続</span> 未修正。投稿の案内にウェブ予約がない</td><td>「プロフィールのリンクからウェブ予約」を加える</td><td><span class="badge low">低</span></td></tr>
+        <tr><td>食べログ</td><td>PR見出し</td><td>「隠れ家ビストロ＆ワインバー！四谷三丁目＆曙橋駅から徒歩5分」</td><td><span class="badge mid">継続</span> ジャンル名・駅名を含む。特長ワードかどうかは公開ページから不明</td><td>徒歩分数を直す。特長ワードは管理画面で確認する</td><td><span class="badge low">低</span></td></tr>
+        <tr><td>ホットペッパー／PayPayグルメ</td><td>店舗ページ</td><td>ホットペッパーは東京で「サヴァサヴァ」検索0件。PayPayグルメは検索ページが403で取得不可</td><td><span class="badge mid">継続</span> 点検できる掲載がない</td><td>出稿するかどうかは別途判断する</td><td><span class="badge low">低</span></td></tr>
+      </tbody>
+    </table>
+    <h3>前回（12/10）の指摘への対応状況</h3>
+    <p>前回の指摘で、今週修正を確認できたものはありません（前回から2日後の確認です）。</p>
+    <table>
+      <thead><tr><th>前回の指摘</th><th>今週（12/12）の状況</th></tr></thead>
+      <tbody>
+        <tr><td>年末年始の営業案内がない</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>ノエルコースが公式・一休・ぐるなび・Rettyにない</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>食べログ こだわり欄の誤字・通常コース文の混入</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>AutoReserveの古い品名・ワイン本数</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>キャンセル規定の食い違い</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>Instagram 営業時間（プロフィールと定型文）</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>Instagram 予約案内</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>ヒトサラの旧住所</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>一休・ぐるなび・Rettyの金・土ランチ欠落</td><td><span class="badge high">未修正</span>（Rettyは検索インデックスで確認）</td></tr>
+        <tr><td>食べログ Bコースの本文「8品」</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>ぐるなび「飲み放題メニューあり」</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>食べログ料理メニューの産地・価格（公式との差）</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>食べログの3月臨時営業案内</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>個室・席数・貸切の表記ゆれ</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>徒歩分数のずれ</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>チャージ・子ども・決済</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>Rettyのコース（2025年2月）</td><td><span class="badge high">未修正</span>（検索インデックスで確認、ライブ未確認）</td></tr>
+        <tr><td>グラスワイン数・ランチ名</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>PR見出しの徒歩5分</td><td><span class="badge high">未修正</span></td></tr>
+        <tr><td>ホットペッパー・PayPayグルメ掲載なし</td><td>変化なし</td></tr>
+        <tr><td>Instagram 10/7投稿の「0月」誤字（11/25の指摘）</td><td>今週も10/7のキャプションは読んでいないため未確認</td></tr>
+      </tbody>
+    </table>
+    <h3>年末年始・ノエルの案内がそろっているか</h3>
+    <table>
+      <thead><tr><th>媒体</th><th>ノエルコース（12/24・25）</th><th>年内最終営業日（12/26）</th><th>年始の営業開始日</th><th>12月のコース</th></tr></thead>
+      <tbody>
+        <tr><td>食べログ</td><td>あり（15,000円・9品・2〜4名）</td><td>なし</td><td>なし</td><td>あり（【12月】、12/5更新）</td></tr>
+        <tr><td>公式サイト</td><td>なし</td><td>なし</td><td>なし</td><td>なし（「月替わり」のみ）</td></tr>
+        <tr><td>一休</td><td>確認できず</td><td>なし</td><td>なし</td><td>確認できず</td></tr>
+        <tr><td>ぐるなび</td><td>なし</td><td>なし</td><td>なし</td><td>なし</td></tr>
+        <tr><td>Retty</td><td>なし（検索インデックス）</td><td>なし</td><td>「年末年始（要確認）」のみ</td><td>なし（2025年2月の「MENU B」）</td></tr>
+        <tr><td>AutoReserve</td><td>あり（JPY 15,000）</td><td>なし</td><td>なし</td><td>あり（【12月】）</td></tr>
+        <tr><td>Instagram</td><td>あり（12/1投稿、価格なし）</td><td>あり（12/1投稿「26日土曜日が本年最終営業日」）</td><td>なし</td><td>あり（12/5投稿）</td></tr>
+      </tbody>
+    </table>
+    <h3>確認できなかったこと</h3>
+    <ul>
+      <li>食べログ管理画面の特長ワード（登録語、枠数、表示対象外の判定、登録エラー）。管理画面での入力エラーは公開ページからは確認できません。</li>
+      <li>Rettyのライブ表示（JavaScript確認画面のため取得不可。検索インデックスの表示で代用）。</li>
+      <li>一休のコース詳細（ノエルコース・12月コースを一休でも販売しているかは不明）。</li>
+      <li>PayPayグルメの掲載有無（検索ページが403）。</li>
+      <li>Instagram 12/1のカレンダー画像内の各日の表示（休業日の全体像）。</li>
+      <li>AutoReserveのページが店舗側の登録かどうか。</li>
+      <li>公開後の検索表示・アクセス・予約との因果関係（測定していません）。</li>
+    </ul>
+  </section>
+
+  <section class="block" id="s9">
+    <h2>口コミの傾向</h2>
+    <p>食べログの口コミは51人（一覧は全55件）のままで、新しい口コミはありません。訪問月がいちばん新しいのは2026年10月の2件（「コースは量が多く、ワインペアリングも8種類、しっかり注いでくれてコスパ良い。」「八幡平の食材を堪能させていただきました。ワインとの相性も抜群。」）で、どちらにも2026年11月4日付の店舗返信が付いています。2026年9月訪問の2件は一覧上で本文が見えず（写真のみ）、返信がない状態も前回と同じです。</p>
+    <p>評価されている点は、焼き立ての自家製パン、ワインペアリング、カウンターの落ち着いた雰囲気、産地の分かる料理で、食べログ・一休・Rettyに共通しています。相対的に低いのはコストパフォーマンス（平均3.31）で、量の多さ・少なさ、ペアリングの注ぎ量への言及が複数のサイトにあります。一休の口コミは4件のままです。</p>
+    <blockquote class="quote"><p>コースは量が多く、ワインペアリングも8種類、しっかり注いでくれてコスパ良い。</p><footer>食べログ／ボルブルシャンパ／2026/10訪問（総合3.7）</footer></blockquote>
+    <blockquote class="quote"><p>ワインとのセットでした。料理は抜群でしたが、ペアリングのワインは、気になるほど少なめでした。あれは改善した方がいいですね、</p><footer>一休.comレストラン／みるともつよえみ／投稿日 2026/07/15（料理・味5.0、コストパフォーマンス4.0）</footer></blockquote>
+    <p>ペアリングの量については「しっかり注いでくれて」と「気になるほど少なめ」で評価が分かれています。公式の「1杯を35ml～70ml程度、総量はハーフボトル程度(約350ml)」という目安を、予約時やプラン文で先に伝えておくと期待のずれを減らせます。</p>
+  </section>
+
+  <section class="block" id="s10">
+    <h2>X上の言及</h2>
+    <p>店舗公式と確認できるXアカウントは見つかりませんでした。今週は、XのAPI検索で「サヴァサヴァ」「サヴァ サヴァ」「cavacava」「cava cava」「BISTRO CAVA CAVA」「bistro.cavacava」「ビストロサバサバ」などに「荒木町」「ビストロ」「四谷三丁目」「曙橋」を組み合わせ、2026年12月1日（日本時間）以降を調べました。この店への言及と確認できる投稿は<strong>0件</strong>でした。ヒットしたのは「サバサバ」（性格を表す言葉）、米国のCAVA（地中海料理チェーン・株式）、スペインのカヴァ、楽曲「サヴァサヴァ」の話題などで、すべて対象外です。</p>
+    <p>直近で確認できている言及は、前回レポートと同じく2026年7月16日の1件（<a class="ext" href="https://x.com/ztsztzl">@ztsztzl</a>、「荒木町のBISTRO CAVA CAVAさんもですかね」）です。</p>
+  </section>
+
+  <section class="block" id="s11">
+    <h2>公式Instagramの状況</h2>
+    <p>対象は <a class="ext" href="https://www.instagram.com/bistro.cavacava/">@bistro.cavacava</a>（表示名：ビストロサヴァサヴァ）です。2026年12月12日08:40ごろ（日本時間）に、boxのブラウザでログインせずにプロフィールを開いた記録（cavacava_ig_2026-12-12.md）を使っています。登録の案内ポップアップは×で閉じ、ログインはしていません。投稿数はログインしていない状態では表示されませんでした。<strong>スクリーンショットはファイルに保存できなかったため、今回のレポートには載せていません</strong>（ブラウザツールがファイルを書き出せないため。画面確認自体は行っています）。</p>
+    <div class="kpis">
+      <div class="kpi"><span class="k">フォロワー</span><span class="v">858</span><span class="d">12/10 858 <span class="delta flat">±0</span>／11/25 859 <span class="delta down">−1</span></span></div>
+      <div class="kpi"><span class="k">フォロー中</span><span class="v">402</span><span class="d">12/10 403 <span class="delta down">−1</span></span></div>
+      <div class="kpi"><span class="k">直近1か月の投稿</span><span class="v">2件</span><span class="d">12/01・12/05（11/12〜12/12）</span></div>
+      <div class="kpi"><span class="k">最終投稿</span><span class="v">12/05</span><span class="d">取得時点で7日前</span></div>
+    </div>
+    <ul>
+      <li><strong>プロフィール</strong>「フレンチをベースに和のテイストを加えて、自家製の焼き立てパンと合わせて。月替わりお任せコース / ¥8,000 / ¥10,000 アラカルトもご用意しております。ランチ 11:30-14:00 (金曜・土曜) ディナー 17:00-23:00 定休日 日曜・月曜 ご予約こちらから↓ x.gd/cavacava」。ハイライトは「お席情報」1件</li>
+      <li><strong>写真とリール</strong>見えている12投稿（9/16〜12/5）のうち写真8件・リール4件（9/17・9/19・9/23・9/24）。9月24日を最後にリールの投稿はありません</li>
+      <li><strong>いいね・コメント</strong>最新4件は各投稿ページのog:description（ログイン不要のメタ情報）で確認：12/5 いいね10・コメント0、12/1 いいね7・コメント0、11/10 いいね11・コメント0、11/2 いいね7・コメント0。ほかの8件は<strong>取得不可</strong>（投稿ページを開いていません）</li>
+      <li><strong>固定表示</strong>グリッドでは12/1が12/5より前に出ており、固定表示の可能性がありますが確認していません</li>
+    </ul>
+    <div class="chart-card">
+      <p class="chart-label">見えている12投稿の種類</p>
+      <div class="stack"><span style="width:66.7%;background:var(--chart)">写真 8</span><span style="width:33.3%;background:var(--chart-emphasis)">リール 4</span></div>
+      <p class="axis-note">ログインなしで見える範囲の12件です。</p>
+    </div>
+    <h3>直近の投稿</h3>
+    <table>
+      <thead><tr><th>日付</th><th>種類</th><th>内容</th><th class="num">いいね</th></tr></thead>
+      <tbody>
+        <tr><td>2026/12/05</td><td>写真</td><td>12月のコースメニュー。「今月は肉料理に三重県 岡田牧場の黒毛和牛『美熊野牛』を炭火焼きでご用意しております。年間100頭しか出荷できない希少な牛肉になります。」価格の記載なし</td><td class="num">10</td></tr>
+        <tr><td>2026/12/01</td><td>写真</td><td>12月の営業日カレンダー。「24日･25日は2日間限定のノエルコースをご用意いたします」「26日土曜日が本年最終営業日となります。お問い合わせが多くなっておりますのでお早めのご予約をお願いいたします」。年始の営業開始日の記載なし</td><td class="num">7</td></tr>
+        <tr><td>2026/11/10</td><td>写真</td><td>11月のコース（岩手・八幡平の食材、メインの魚料理に「幻の魚･イトウ」）</td><td class="num">11</td></tr>
+        <tr><td>2026/11/02</td><td>写真</td><td>11月の営業日カレンダー（2日・16日の月曜営業、18日の貸切営業）</td><td class="num">7</td></tr>
+        <tr><td>2026/10/22</td><td>写真</td><td>ライ麦パン、バブカ、バゲットなどのパン（alt）</td><td class="num">取得不可</td></tr>
+        <tr><td>2026/10/07・10/01</td><td>写真</td><td>10/7はalt なし、10/1はポスター・カレンダー（alt）</td><td class="num">取得不可</td></tr>
+        <tr><td>2026/09/16〜09/24</td><td>写真1・リール4</td><td>ワイン・料理の投稿</td><td class="num">取得不可</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">投稿末尾には共通の定型文（カウンター席1名様〜、個室4名様〜最大6名様・3名以下は要相談、自家製焼きたてパン、「ご予約・お問い合わせはDMまたはお電話にてどうぞ」、住所、「●営業時間 17:00～23:00 （L.O.22:00）」）が付いています。</p>
+    <h3>グルメサイトとの食い違い（掲載内容チェックにも記載）</h3>
+    <ul>
+      <li><strong>年末年始：</strong>Instagramだけが「26日土曜日が本年最終営業日」を出しています。グルメサイトには年内最終日も年始の開始日もなく、Instagramにも年始の開始日はありません。</li>
+      <li><strong>ノエルコース：</strong>12/1の投稿は「24日･25日は2日間限定」で、価格・品数はありません。食べログ・AutoReserveの15,000円・9品・2〜4名様とはInstagramからは照合できず、公式・一休・ぐるなび・Rettyには案内がありません。</li>
+      <li><strong>12月コース：</strong>12/5の投稿（美熊野牛の炭火焼き、年間100頭）は、食べログ料理メニューの「三重県産 美熊野牛ランプ肉の炭火焼き（100g）4,500円」「年間100頭しか出荷されない」と一致します。公式サイトには12月の内容がありません。</li>
+      <li><strong>営業時間：</strong>プロフィールにはランチ（金・土 11:30-14:00）があるのに、投稿末尾は夜だけです。公式は「11:30-15:00（L.O. 14:00）」です。</li>
+      <li><strong>コース価格：</strong>プロフィールの「¥8,000 / ¥10,000」は公式・食べログのB・Aコースと一致しています。</li>
+      <li><strong>予約方法：</strong>投稿は「DMまたはお電話」で、ウェブ予約（トレタ）に触れていません。プロフィールのリンクはx.gd/cavacavaです（リンク先は今回開いていません）。</li>
+      <li><strong>個室：</strong>「個室（4名様～/最大6名様・3名以下は要相談）」は公式と一致。食べログ・一休の「半個室」とは呼び方が違います。</li>
+    </ul>
+    <h3>改善提案</h3>
+    <ul>
+      <li>年始の営業開始日を決めて、年内最終営業（12/26）と一緒にInstagramとグルメサイトに載せてください。</li>
+      <li>ノエルコースの価格・品数・人数条件（食べログでは15,000円・9品・2〜4名様）を、次の投稿かストーリーズで告知してください。12/24まで残り12日です。</li>
+      <li>投稿末尾の定型文に金・土のランチを加え、予約案内に「プロフィールのリンクからウェブ予約」を足してください。</li>
+      <li>リールは9月24日で止まっています。美熊野牛を炭火で焼く場面やパンの焼き上がりなど、短いリールを年内に1本出すと、口コミで評価されている強みが伝わりやすくなります。</li>
+      <li>12/1の営業カレンダーが先頭に出ています。固定表示であれば、年内最終営業のあとに1月のカレンダー（年始の営業開始日入り）へ差し替えてください。</li>
+    </ul>
+  </section>
+
+  <section class="block" id="s12">
+    <h2>強みと課題</h2>
+    <div class="split">
+      <div class="card pro">
+        <h3>強み</h3>
+        <ul class="pro procon">
+          <li>食べログの保存が4,190人で、2日間で+15人増えました。写真454枚と、見て選べる情報が多い店です。</li>
+          <li>ユーザー平均3.90に対して店舗点数は3.29で、点数が伸びる余地があります。</li>
+          <li>12月コース（美熊野牛）とノエルコースが食べログ・Instagramでそろっており、食べログのコース・料理メニューは12月版になっています。</li>
+          <li>パン、ワインペアリング、カウンターの雰囲気、産地の分かる料理が、どのサイトでも共通して評価されています。一休の項目評価は4.38〜4.63と高い水準です。</li>
+        </ul>
+      </div>
+      <div class="card con">
+        <h3>課題</h3>
+        <ul class="con procon">
+          <li>年内最終営業日（12/26）と年始の開始日が、グルメサイトのどこにもありません。残りは2週間です。</li>
+          <li>前回までの指摘は今週も1件も直っていません（ヒトサラの旧住所、ランチ欠落、品数、飲み放題、3月の案内など）。</li>
+          <li>食べログ料理メニューに、料理名と合わない説明文が新たに見つかりました。</li>
+          <li>ノエルコースは食べログ・AutoReserve・Instagramにしかありません。</li>
+          <li>口コミは増えておらず、最新の店舗返信は11月4日のままです。Instagramは12/5以降投稿がなく、リールは9月で止まっています。X上の言及もありません。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="s13">
+    <h2>改善提案</h2>
+    <ol class="steps">
+      <li><span class="stitle">今週中に、年内最終営業日と年始の営業開始日を全媒体に載せる</span><span class="sdetail">食べログの営業時間欄の「3月の営業時間のご案内」を年末年始の案内に差し替え、公式サイト・一休・ぐるなびにも同じ文言で書きます。Instagramでも年始の開始日を告知してください。</span></li>
+      <li><span class="stitle">ノエルコースを公式・一休・ぐるなびにも出す</span><span class="sdetail">食べログの「9品・15,000円・2〜4名様」に合わせ、説明に料理の中身を加えます。こだわり欄の誤字（「24日4」「しておします」）も直し、12/26以降は外します。</span></li>
+      <li><span class="stitle">食べログ料理メニューの説明文を直す</span><span class="sdetail">「三右衛門豚 こめかみの赤ワイン煮込み」の説明を正しいものに替え、「仔羊の肩肉と白いんげん豆」の説明はカスレ側に移します。AutoReserveが店舗の登録なら同じく修正します。</span></li>
+      <li><span class="stitle">止まっている修正をまとめて片づける</span><span class="sdetail">優先順は、（1）一休・ぐるなび・Rettyへの金・土ランチ追加、（2）ヒトサラの移転処理、（3）ぐるなびの「飲み放題」「持込可」の確認、（4）食べログBコース本文の「8品」修正、（5）公式アラカルトと食べログ料理メニューの食い違いの解消、です。</span></li>
+      <li><span class="stitle">キャンセル規定・個室・持込の条件を公式で定義する</span><span class="sdetail">公式の規定（当日100%、貸切は段階制）に合わせて一休・ぐるなびを直し、個室の形態と人数、貸切の可否、ドリンク持込の条件を一文で決めて各媒体をそろえます。</span></li>
+      <li><span class="stitle">口コミと発信を年末に向けて動かす</span><span class="sdetail">返信のない9月訪問の口コミに短いお礼を返し、ペアリングの量（約350ml）をプラン文で先に伝えます。Instagramはノエルと年末年始の案内を兼ねた投稿・リールを1本出してください。</span></li>
+    </ol>
+  </section>
+
+  <section class="block" id="s14">
+    <h2>取得不可・要確認</h2>
+    <table>
+      <thead><tr><th>項目</th><th>状況</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td>Retty店舗ページ（ライブ）</td><td>取得不可</td><td>curlはJavaScriptの確認画面（Client Challenge）、WebFetchは406。検索インデックスの表示で代用（取得日不明）</td></tr>
+        <tr><td>Googleマップ本体の評点・口コミ・営業時間</td><td>取得不可（二次情報のみ）</td><td>マップ本体はJavaScriptなしでは中身が出ません。Taveriは4.3（31件）、こよいのワインは4.3（27件）</td></tr>
+        <tr><td>PayPayグルメ</td><td>取得不可</td><td>検索ページが403。ウェブ検索でも店舗ページは見つかっていません</td></tr>
+        <tr><td>TripAdvisor・OZmall</td><td>掲載を確認できず</td><td>ウェブ検索で店舗ページは見つかっていません</td></tr>
+        <tr><td>Instagramの投稿数・スクリーンショット</td><td>投稿数は取得不可、スクリーンショットは保存なし</td><td>ログインなしでは投稿数が出ません。スクリーンショットはブラウザツールがファイルを書き出せず、保存できませんでした</td></tr>
+        <tr><td>Instagram 10/22以前の投稿のいいね・コメント・キャプション</td><td>取得不可</td><td>今回投稿ページを開いたのは最新4件だけです</td></tr>
+        <tr><td>食べログ 最新10件の利用金額の内訳</td><td>今回は読み取れず</td><td>新しい口コミがないため前回から変わっていないとみられます</td></tr>
+        <tr><td>一休のコース内容</td><td>取得不可</td><td>コース欄の中身が公開表示から取れませんでした</td></tr>
+        <tr><td>AutoReserveの運営主体</td><td>確認できず</td><td>公開ページからは分かりません</td></tr>
+        <tr><td>食べログ特長ワード・管理画面のエラー</td><td>確認できず</td><td>管理画面にしか出ない情報です</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="block" id="s15">
+    <h2>主な出典</h2>
+    <div class="sources">
+      <a href="https://www.bistro-cavacava.com/"><span class="site">bistro-cavacava.com</span><span class="title">公式サイト</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/"><span class="site">tabelog.com</span><span class="title">食べログ 店舗ページ（点数・口コミ人数・保存・写真の出典）</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/dtlratings/"><span class="site">tabelog.com</span><span class="title">食べログ 評価平均・分布</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/dtlrvwlst/"><span class="site">tabelog.com</span><span class="title">食べログ 口コミ一覧（全55件・3ページ）</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/party/"><span class="site">tabelog.com</span><span class="title">食べログ コース一覧（2026/12/05更新）</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/dtlmenu/"><span class="site">tabelog.com</span><span class="title">食べログ 料理メニュー（2026/12/04更新）</span></a>
+      <a href="https://tabelog.com/tokyo/A1309/A130903/13245351/dtlmenu/lunch/"><span class="site">tabelog.com</span><span class="title">食べログ ランチメニュー（2026/07/11更新）</span></a>
+      <a href="https://restaurant.ikyu.com/112789/"><span class="site">restaurant.ikyu.com</span><span class="title">一休.comレストラン 店舗・クチコミ</span></a>
+      <a href="https://r.gnavi.co.jp/m0e5110p0000/"><span class="site">r.gnavi.co.jp</span><span class="title">楽天ぐるなび 店舗・口コミ</span></a>
+      <a href="https://retty.me/area/PRE13/ARE6/SUB603/100001719956/"><span class="site">retty.me</span><span class="title">Retty（ライブ取得不可・検索インデックスで確認）</span></a>
+      <a href="https://hitosara.com/0006081068/"><span class="site">hitosara.com</span><span class="title">ヒトサラ（移転前の住所のまま）</span></a>
+      <a href="https://autoreserve.com/ja/restaurants/MgnYrMMpffTJG8v7TgUf"><span class="site">autoreserve.com</span><span class="title">AutoReserve 店舗ページ</span></a>
+      <a href="https://yoyaku.toreta.in/cavacava"><span class="site">yoyaku.toreta.in</span><span class="title">トレタ ウェブ予約</span></a>
+      <a href="https://www.instagram.com/bistro.cavacava/"><span class="site">instagram.com</span><span class="title">公式Instagram（12/12 ログインなしで確認）</span></a>
+      <a href="https://www.taveri.jp/store/ChIJU4_V8GKNGGARIFui1OoF-3g"><span class="site">taveri.jp</span><span class="title">Taveri（Google評点の二次情報）</span></a>
+      <a href="https://www.koyoino-wine.com/stores/ChIJU4_V8GKNGGARIFui1OoF-3g"><span class="site">koyoino-wine.com</span><span class="title">こよいのワイン（Google評点の二次情報）</span></a>
+    </div>
+    <footer class="note"><p>取得日時は2026年12月12日 08:42〜08:50ごろ（日本時間・Asia/Tokyo）です。食べログの店舗点数3.29・口コミ51人・保存4,190人・写真454枚は、同日08:42に直接取得した店舗ページの値で、評価平均ページ・口コミ一覧とも照合しています。検索結果の抜粋やキャッシュは使っていません（Rettyのみ、ライブ取得ができなかったため検索インデックスの表示を参考にしています）。Instagramの数値は、同日08:40ごろにboxのブラウザでログインせずに見た表示です。比較対象は2026年12月10日版レポートです。口コミや投稿は書かれた当時の主観です。メニューは月替わりなので、掲載価格は最新の公式情報と照らし合わせてください。</p></footer>
+    <p><a class="top-link" href="#top">ページ先頭へ戻る</a></p>
+  </section>
+</div>
+</body>
+</html>
