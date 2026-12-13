@@ -285,7 +285,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 **要点:** POS原本の取込から日別・月間レポート保存までを説明する。
 
 - 変換タブへ.lzh/.jnlまたは月フォルダをドロップすると、ブラウザ内で解凍、制御コード除去、文字変換、伝票整理、売上集計を行います。
-- ログイン済みなら日別・月間レポートをクラウドへ自動保存します。再アップロードは同じレポートを更新し、重複を増やさない経路があります。
+- ログイン済みなら日別・月間レポートをクラウドへ自動保存します。同じ店舗・月を再取り込みすると、既存の日別・月間レポートを更新します。
 - LINE Report電子ジャーナルからLZHを登録した場合も、対象月全体を読み直してJournal Reportの保存済み日別・月間レポートを作成・更新します。
 - 原本がある日は原本を優先し、原本がない日だけ保存レポートで補完するため、同じ売上を二重計上しません。
 - 古い解析版は再作成を促します。印刷やAI分析は現行解析版を前提にします。
@@ -780,7 +780,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 - Edge Functions: 24件（一般向け分類 23 / 隔離配備 1）
 - 共有TypeScriptモジュール: 121件
 - 補助・運用・レガシーコード: 41件
-- admin-api静的ルート: 148件
+- admin-api静的ルート: 149件
 - SQL migrations: 322件（全件の構文・関係はGraphify/knowledge:checkで監査）
 - テストファイル: 136件
 
@@ -1145,6 +1145,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/pos-journals/saved-reports/cross-store-summary` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/saved-reports/html` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/saved-reports/html-offload` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
+| `/pos-journals/saved-reports/import` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/saved-reports/item` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/store-ops` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/stores` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |

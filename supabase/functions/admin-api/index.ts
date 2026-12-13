@@ -1694,6 +1694,7 @@ Deno.serve(async (req, info) => {
       "/pos-journals/ai-history",
       "/pos-journals/ai-history/item",
       "/pos-journals/saved-reports",
+      "/pos-journals/saved-reports/import",
       "/pos-journals/saved-reports/item",
       "/pos-journals/saved-reports/html",
       "/pos-journals/saved-reports/html-offload",
@@ -2213,12 +2214,16 @@ Deno.serve(async (req, info) => {
     if (req.method === "GET" && path === "/pos-journals/saved-reports/item") {
       return json(await fetchSavedReportItem(supabase, url), 200)
     }
-    if (req.method === "POST" && path === "/pos-journals/saved-reports") {
+    const importMonthlyJournalReport = path === "/pos-journals/saved-reports/import"
+    if (
+      req.method === "POST" &&
+      (path === "/pos-journals/saved-reports" || importMonthlyJournalReport)
+    ) {
       const body = await parseJson(workReq)
       if (!isRecord(body)) {
         throw { status: 400, message: "Invalid JSON body." } satisfies AppError
       }
-      return json(await saveSavedReport(supabase, body, storeScope), 200)
+      return json(await saveSavedReport(supabase, body, storeScope, importMonthlyJournalReport), 200)
     }
     if (req.method === "DELETE" && path === "/pos-journals/saved-reports/item") {
       const body = await parseJson(workReq)
@@ -14913,6 +14918,7 @@ async function upsertPosJournalAutoReports(
   supabase: ReturnType<typeof createClient>,
   storeKey: string,
   months: string[],
+  importedDays: PosJournalDay[] = [],
 ): Promise<PosJournalAutoReportResult> {
   const monthList = [...new Set(
     months.map((month) => String(month || "").trim()).filter((month) =>
@@ -14947,7 +14953,10 @@ async function upsertPosJournalAutoReports(
           typeof day.business_date === "string" &&
           Array.isArray(day.receipts)
         )
-      if (!storedDays.length) continue
+      const monthImports = importedDays.filter((day) =>
+        day.business_date.slice(0, 7) === month
+      )
+      if (!storedDays.length && !monthImports.length) continue
       const existingRows = await fetchSavedReportCandidatesForAutoBuild(
         supabase,
         storeKey,
@@ -14963,7 +14972,8 @@ async function upsertPosJournalAutoReports(
       )
       // 保存済みレポートが月全体を持つ場合は、それを土台にし、
       // 今回存在するLZH原本の日だけ正本として差し替える。部分原本で月を縮めない。
-      const days = mergePosJournalDaysPreferPrimary(storedDays, savedDays)
+      const withImportedDays = mergePosJournalDaysPreferPrimary(monthImports, savedDays)
+      const days = mergePosJournalDaysPreferPrimary(storedDays, withImportedDays)
       const mappedStore = resolvePosJournalStoreByKey(storeKey)
       const storeCode = toSafeString(rows[0]?.store_code) ||
         mappedStore?.storeCodes[0] || ""
@@ -16769,6 +16779,7 @@ async function saveSavedReport(
   supabase: ReturnType<typeof createClient>,
   body: Record<string, unknown>,
   storeScope: string | null,
+  importMonthly = false,
 ) {
   const requestedStore = toSafeString(body.store_key)
   const storeKey = (storeScope || requestedStore).toLowerCase()
@@ -16783,6 +16794,19 @@ async function saveSavedReport(
   }
   if (!isRecord(body.data)) {
     throw { status: 400, message: "data is required." } satisfies AppError
+  }
+  if (importMonthly) {
+    const month = normalizeYearMonth(body.month)
+    const days = buildPosJournalDaysFromSavedReports([{ data: body.data }], month)
+    if (!days.length) {
+      throw { status: 400, message: "取り込み対象月の会計データがありません。" } satisfies AppError
+    }
+    return await upsertPosJournalAutoReports(
+      supabase,
+      normalizePosJournalStoreKey(storeKey),
+      [month],
+      days,
+    )
   }
   const id = toSafeString(body.id) || `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`
   // 表示用HTMLは Storage へ分離する。JSONB に巨大 body/previewHtml を同居させない。

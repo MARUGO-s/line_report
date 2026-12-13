@@ -77,13 +77,16 @@ core(
   "report_generation",
   "取込ジャーナルからの日別・月次生成",
   containsAll(html, [
-    "buildReport('daily'",
-    "buildReport('monthly'",
-    "autoBuildAndSaveAfterLoad",
-    "saveCurrentReport",
+    "uploadJournalsToCloud(archives, storeKey)",
+    "validateCanonicalJournalUpload",
+    "collectSalesAudit(journals)",
+    "/pos-journals/saved-reports/import",
+  ]) && containsAll(adminApi, [
+    "saveSavedReport(supabase, body, storeScope, importMonthlyJournalReport)",
+    "mergePosJournalDaysPreferPrimary(storedDays, withImportedDays)",
   ]),
-  ".jnl/.lzh → collectSalesAudit → buildBothReports → saved_reports",
-  "取込時に日別と月次を作成し、店舗スコープ付きで保存します。",
+  "LZH原本／検算済みJNL → upsertPosJournalAutoReports → saved_reports",
+  "店舗・月ごとに日別と月間の既存IDを再利用し、取り込み対象外の営業日を保持します。",
 );
 
 core(

@@ -1872,7 +1872,7 @@
 <section id="guide" class="guide" hidden>
   <p class="guide-kicker">GUIDE — JOURNAL REPORT</p>
   <h1>Journal Report の使い方</h1>
-  <p class="guide-intro">POS電子ジャーナル（.jnl / .lzh）から売上レポートを作り、<strong>店舗ごとにクラウドへ保存</strong>し、AI分析・チャットで振り返るためのアプリです。変換そのものは端末内で行い、保存とAIは認証付きのクラウドAPI経由です。</p>
+  <p class="guide-intro">POS電子ジャーナル（.jnl / .lzh）から売上レポートを作り、<strong>店舗ごとにクラウドへ保存</strong>し、AI分析・チャットで振り返るためのアプリです。変換プレビューは端末で作成し、LZH原本の解析・レポート保存・AIは認証付きのクラウドAPIで処理します。</p>
 
   <hr class="guide-hr">
 
@@ -1926,7 +1926,7 @@
       <ol>
         <li>.lzh を解凍し、制御コードを除去して文字コードを変換</li>
         <li>伝票を1件ずつ集計して売上レポートを作成</li>
-        <li>クラウドへ保存（レポート・詳細HTML・ジャーナル原本）</li>
+        <li>選択した店舗の月別レポートをクラウドに保存。同じ月の日別・月間レポートがあれば更新</li>
       </ol>
       <p>ここまで自動です。ボタン操作は要りません。</p>
       <h4>集計のルール</h4>
@@ -2151,7 +2151,7 @@
 
 <!-- 変換 -->
 <section id="convert" class="conv">
-  <p class="intro">.jnl / .lzh を読み込むと、選択中の店舗へ売上レポートを自動保存します。解析は端末内、保存とAIは認証付きクラウドAPI経由です。</p>
+  <p class="intro">.jnl / .lzh を読み込むと、選択中の店舗へ売上レポートを自動保存します。変換プレビューは端末内で作成し、クラウドでは同じ月の日別・月間レポートを更新します。</p>
 
   <div class="layout-grid">
     <div class="col-left">
@@ -6171,23 +6171,24 @@ function resolveLzhUploadPayload(it) {
 }
 
 /** 読み込み済み LZH をクラウド（pos_journal_files）へ保管 */
-async function uploadJournalsToCloud(itemList) {
+async function uploadJournalsToCloud(itemList, storeKey = STORE_KEY) {
   const sourceItems = Array.isArray(itemList) ? itemList : [];
   const sourceCount = sourceItems.length;
-  if (!getAdminToken()) return { ok: false, reason: 'auth', journals: [], sourceCount, uploadableCount: 0 };
+  if (!getAdminToken()) return { ok: false, reason: 'auth', journals: [], fileFailures: [], sourceCount, uploadableCount: 0 };
   const lzhItems = sourceItems.map(it => {
     const payload = resolveLzhUploadPayload(it);
     return payload ? { ...it, _upload: payload } : null;
   }).filter(Boolean);
   const uploadableCount = lzhItems.length;
   if (!lzhItems.length) return {
-    ok: true, uploaded: 0, repaired: 0, duplicates: 0, failed: 0, journals: [], skipped: true,
+    ok: true, uploaded: 0, repaired: 0, duplicates: 0, failed: 0, journals: [], fileFailures: [], skipped: true,
     sourceCount, uploadableCount, canonicalReportCount: 0, canonicalReportFailures: [],
     canonicalReportFailedCount: 0, canonicalSavedReportsOk: true,
     canonicalReports: [], canonicalReportMonths: []
   };
 
   const journals = [];
+  const fileFailures = [];
   let uploaded = 0, repaired = 0, duplicates = 0, failed = 0;
   let canonicalReportCount = 0;
   let canonicalReportFailedCount = 0;
@@ -6203,13 +6204,16 @@ async function uploadJournalsToCloud(itemList) {
       const fileName = it._upload.fileName;
       form.append('files', new File([it._upload.bytes], fileName, { type: 'application/x-lzh-compressed' }));
     });
-    form.append('store_key', STORE_KEY);
+    form.append('store_key', storeKey);
     try {
       const result = await adminApiFetch('/pos-journals/upload', { method: 'POST', body: form });
       uploaded += Number(result.uploaded_count) || 0;
       repaired += Number(result.repaired_count) || 0;
       duplicates += Number(result.duplicate_count) || 0;
       failed += Number(result.failed_count) || 0;
+      for (const failure of (result.failures || [])) {
+        fileFailures.push(failure.original_file_name + ': ' + failure.error);
+      }
       canonicalReportCount += Number(result?.saved_reports?.report_count) || 0;
       canonicalReportFailedCount += Number(result?.saved_reports?.failed_count) || 0;
       if (result?.saved_reports?.ok === false) canonicalSavedReportsOk = false;
@@ -6245,11 +6249,12 @@ async function uploadJournalsToCloud(itemList) {
     } catch (err) {
       console.warn('uploadJournalsToCloud batch error:', err);
       failed += batch.length;
+      fileFailures.push(err.message || 'LZH原本のアップロードに失敗しました。');
     }
   }
   return {
     ok: (failed === 0 || journals.length > 0) && canonicalReportFailures.length === 0,
-    uploaded,repaired,duplicates,failed,journals,
+    uploaded,repaired,duplicates,failed,journals,fileFailures,
     sourceCount,uploadableCount,
     canonicalReportCount,canonicalReportFailures,canonicalReportFailedCount,canonicalSavedReportsOk,
     canonicalReports,canonicalReportMonths:[...new Set(canonicalReportMonths.filter(month => /^\d{4}-\d{2}$/.test(month)))]
@@ -6257,20 +6262,18 @@ async function uploadJournalsToCloud(itemList) {
 }
 
 /**
- * 検算未完了グループ専用の厳格な成功判定。
- * uploadJournalsToCloud の一般用途では部分成功を許す既存契約を保ち、
- * 自動レポートだけは「全LZH・全ファイル・全対象月の日別/月間正本」を必須にする。
+ * 自動取り込みでは、原本の保管と対象月の日別・月間の両方を確認する。
  */
-function validateBlockedCanonicalUploadResult(result, blockedItemCount, expectedMonths) {
+function validateCanonicalJournalUpload(result, sourceItemCount, expectedMonths) {
   const reasons = [];
-  const expectedCount = Number(blockedItemCount) || 0;
+  const expectedCount = Number(sourceItemCount) || 0;
   const targetMonths = [...new Set((Array.isArray(expectedMonths) ? expectedMonths : [])
     .map(month => String(month || '').trim())
     .filter(month => /^\d{4}-(0[1-9]|1[0-2])$/.test(month)))].sort();
   if (!result?.ok) reasons.push('LZH原本のアップロードが完了していません');
-  if (expectedCount <= 0) reasons.push('検算対象ファイルを特定できません');
+  if (expectedCount <= 0) reasons.push('取り込み対象ファイルを特定できません');
   if (Number(result?.sourceCount) !== expectedCount || Number(result?.uploadableCount) !== expectedCount) {
-    reasons.push('検算対象にLZH原本ではないファイルが含まれています');
+    reasons.push('取り込み対象にLZH原本ではないファイルが含まれています');
   }
   const completedCount = (Number(result?.uploaded) || 0)
     + (Number(result?.repaired) || 0)
@@ -8266,7 +8269,7 @@ async function buildBothReports(salesOverride=null, options={}){
       alert(`検算で問題が見つかったため、レポート作成を中止しました。\n\n${audit.critical.slice(0,8).join('\n')}${audit.critical.length>8?`\nほか${audit.critical.length-8}件`:''}`);
     }
     // silentな自動作成でも不完全なローカル集計を保存しない。
-    // LZH原本はautoBuildAndSaveAfterLoadがサーバーへ送り、v21正本を生成する。
+    // 自動取り込みではLZH原本をサーバーで解析する。
     return false;
   }
   const months = [...new Set(audit.sales.map(s => s.date.slice(0, 7)))].sort();
@@ -8427,172 +8430,99 @@ async function resolveSavedReportBody(r) {
   return r?.body || r?.previewHtml || `<p class="empty">このレポートの詳細HTMLは保存されていません。売上サマリーのみ表示できます。<br>総売上 ${yen(r?.total || r?.totalSales || 0)} / フード ${yen(r?.foodTotal || 0)} / ドリンク ${yen(r?.drinkTotal || 0)}<br>詳細を復元するには、同じジャーナルを再アップロードしてください。</p>`;
 }
 
-async function autoBuildAndSaveAfterLoad() {
-  const usable = items.filter(it => !it.error && (it.extracted > 0 || it.total > 0));
-  if (!usable.length) return { ok: false, reason: 'no-sales' };
-
-  // 分類ルールを先に読み、新規レポートへ必ず適用
-  if (getAdminToken()) {
-    try { await loadProductCategoryOverridesFromCloud(); } catch (_) {}
+async function autoBuildAndSaveAfterLoad(sourceItems, storeKey = STORE_KEY) {
+  if (!getAdminToken()) {
+    finishSaveStatus('クラウド未接続のため保存できません', true);
+    setAuthUiState(false);
+    const card = document.getElementById('authCard');
+    if (card) {
+      card.hidden = false;
+      card.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+    return { ok: false, reason: 'auth' };
   }
 
-  showAppLoading('レポートを自動作成中...', 'フォルダ／月ごとに分類しています');
-  await yieldToUI();
+  const archives = [];
+  const journals = [];
+  for (const item of new Set(sourceItems)) {
+    if (resolveLzhUploadPayload(item)) archives.push(item);
+    else if (!item.error && (item.extracted > 0 || item.total > 0)) journals.push(item);
+  }
 
-  // 自動作成中は期間フィルタを無効化し、1本の結合レポートにしない
-  const prevStart = startDateInput.value;
-  const prevEnd = endDateInput.value;
-  startDateInput.value = '';
-  endDateInput.value = '';
+  const saved = new Set();
+  const failures = [];
+  const recordSaved = (reports) => {
+    for (const report of (reports || [])) saved.add(report.month + ':' + report.kind);
+  };
 
+  abortAiRunsForReportChange('auto-import');
+  currentReport = null;
+  showAppLoading('電子ジャーナルを取り込み中...', '対象月の日別・月間レポートを更新しています');
   try {
-    const groups = new Map();
-    usable.forEach(it => {
-      const key = it.folderMonth
-        || (it.sourceFolder ? `folder:${it.sourceFolder}` : 'default');
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(it);
-    });
+    if (archives.length) {
+      const upload = await uploadJournalsToCloud(archives, storeKey);
+      const months = upload.journals.map(journal => journal.business_date.slice(0, 7));
+      const validation = validateCanonicalJournalUpload(upload, archives.length, months);
+      recordSaved(upload.canonicalReports);
+      if (!validation.ok) {
+        failures.push(upload.fileFailures?.[0] || upload.canonicalReportFailures?.[0]?.error || validation.reasons[0]);
+      }
+    }
 
-    const allReports = [];
-    const blockedGroups = [];
-    const blockedItems = [];
-    const blockedTargetMonths = new Set();
-    let gi = 0;
-    for (const [key, groupItems] of groups) {
-      gi++;
-      const folderLabel = groupItems.find(it => it.sourceFolder)?.sourceFolder
-        || (key.startsWith('folder:') ? key.slice(7) : (key === 'default' ? '' : key));
-      showAppLoading('レポートを自動作成中...', `グループ ${gi}/${groups.size}${folderLabel ? `（${folderLabel}）` : ''}`);
-      await yieldToUI();
-
-      const audit = collectSalesAudit(groupItems);
+    if (journals.length) {
+      if (STORE_KEY !== storeKey) throw new Error('店舗が切り替わりました。元の店舗を選んで再度取り込んでください。');
+      await loadProductCategoryOverridesFromCloud();
+      if (STORE_KEY !== storeKey) throw new Error('店舗が切り替わりました。元の店舗を選んで再度取り込んでください。');
+      const audit = collectSalesAudit(journals);
       if (audit.critical.length) {
-        const parsedMonths = [
-          ...audit.sales.map(sale => String(sale?.date || '').slice(0, 7)),
-          ...groupItems.map(item => String(item?.summary?.businessDate || '').slice(0, 7))
-        ].filter(month => /^\d{4}-(0[1-9]|1[0-2])$/.test(month));
-        const groupTargetMonths = parsedMonths.length
-          ? parsedMonths
-          : groupItems.map(item => String(item?.folderMonth || '')).filter(month => /^\d{4}-(0[1-9]|1[0-2])$/.test(month));
-        groupTargetMonths.forEach(month => blockedTargetMonths.add(month));
-        blockedGroups.push({
-          label: folderLabel || key,
-          issues: audit.critical.slice(0, 8)
-        });
-        blockedItems.push(...groupItems);
-        continue;
-      }
-      if (!audit.sales.length) continue;
-
-      // フォルダ名から月が分かる場合は、その月の売上を優先（フォルダ単位で分ける）
-      let salesForGroup = audit.sales;
-      if (/^\d{4}-\d{2}$/.test(key)) {
-        const monthSales = audit.sales.filter(s => String(s.date || '').slice(0, 7) === key);
-        if (monthSales.length) salesForGroup = monthSales;
-      }
-
-      const ok = await buildBothReports(salesForGroup, {
-        silent: true,
-        byMonth: true,
-        skipPersist: true,
-        itemList: groupItems,
-        folderLabel: folderLabel || undefined
-      });
-      if (ok && currentReport?.relatedReports?.length) {
-        allReports.push(...currentReport.relatedReports);
-      } else if (ok && currentReport) {
-        allReports.push(currentReport);
+        failures.push('JNLの検算に失敗しました。' + audit.critical.slice(0, 3).join(' / '));
+      } else {
+        const byMonth = new Map();
+        for (const sale of audit.sales) {
+          const month = sale.date.slice(0, 7);
+          if (!byMonth.has(month)) byMonth.set(month, []);
+          byMonth.get(month).push(sale);
+        }
+        for (const [month, sales] of byMonth) {
+          try {
+            const result = await adminApiFetch('/pos-journals/saved-reports/import', {
+              method: 'POST',
+              body: JSON.stringify({
+                store_key: storeKey,
+                month,
+                data: buildCloudReportData({ sales, sourceMonths: [month] })
+              })
+            });
+            recordSaved(result.reports);
+            if (!result.ok || result.report_count !== 2) {
+              failures.push(result.failures?.[0]?.error || month + 'の日別・月間レポートを確認できませんでした。');
+            }
+          } catch (error) {
+            failures.push(error.message || month + 'のレポート保存に失敗しました。');
+          }
+        }
       }
     }
 
-    // ローカル検算に失敗したグループは、salesOverrideで警告を迂回して保存しない。
-    // LZH原本だけを送信し、サーバーv21の三段照合済み・決定的IDの正本へ任せる。
-    let canonicalUpload = null;
-    let canonicalValidation = null;
-    if (blockedGroups.length) {
-      if (!getAdminToken()) {
-        abortAiRunsForReportChange('canonical-auth-blocked');
-        currentReport = null;
-        hideAppLoading();
-        finishSaveStatus('検算未完了のためローカル保存を中止しました', true);
-        alert('検算を完了できないデータが含まれるため、部分レポートは保存していません。\n管理トークンを接続し、LZH原本を再度読み込むとサーバーで安全に解析します。');
-        setAuthUiState(false);
-        return { ok: false, reason: 'auth-canonical', blockedGroups };
-      }
-      showAppLoading('サーバーで安全に再解析中...', `検算未完了 ${blockedGroups.length}グループ（部分レポートは保存しません）`);
-      await yieldToUI();
-      const blockedUploadItems = [...new Set(blockedItems)];
-      canonicalUpload = await uploadJournalsToCloud(blockedUploadItems);
-      canonicalValidation = validateBlockedCanonicalUploadResult(
-        canonicalUpload,
-        blockedUploadItems.length,
-        [...blockedTargetMonths]
-      );
-      if (!canonicalValidation.ok) {
-        abortAiRunsForReportChange('canonical-upload-blocked');
-        currentReport = null;
-        hideAppLoading();
-        const reason = canonicalValidation.reasons[0]
-          || canonicalUpload?.canonicalReportFailures?.[0]?.error
-          || 'サーバー正本の作成を確認できません';
-        finishSaveStatus(reason, true);
-        alert(`検算未完了の部分レポートは保存していません。\n${reason}\n元のLZHファイルを選び直してください。`);
-        return { ok: false, reason: 'canonical-upload', blockedGroups, canonicalUpload, canonicalValidation };
-      }
-      purgeLocalCloudDataCaches();
-      invalidateSavedReportsCache();
-    }
-
-    if (!allReports.length) {
-      if (canonicalValidation?.ok) {
-        abortAiRunsForReportChange('canonical-server-report');
-        currentReport = null;
-        hideAppLoading();
-        finishSaveStatus(`サーバー正本を${canonicalUpload.canonicalReportCount}件更新しました（部分レポートなし）`);
-        await renderSavedReports();
-        return { ok: true, canonical: true, canonicalUpload, canonicalValidation, blockedGroups };
-      }
-      hideAppLoading();
-      finishSaveStatus('自動作成できる売上がありません', true);
-      return { ok: false, reason: 'build' };
-    }
-
-    abortAiRunsForReportChange('auto-report-built');
-    currentReport = { ...allReports[allReports.length - 1], relatedReports: allReports };
-    if (!getAdminToken()) {
-      hideAppLoading();
-      finishSaveStatus('クラウド未接続のため保存できません', true);
-      alert('レポートはクラウドへ必ず保存します。\n画面上部で管理トークンを接続するか、LINEの最新リンクから開き直してから、もう一度読み込んでください。');
-      setAuthUiState(false);
-      const card = document.getElementById('authCard');
-      if (card) {
-        card.hidden = false;
-        try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
-      }
-      return { ok: false, reason: 'auth' };
-    }
-    showAppLoading('クラウドに自動保存中...', `${allReports.length}件を月別に保存（ジャーナル原本も保管）`);
-    await yieldToUI();
-    const result = await saveCurrentReport({ silent: true, openList: true });
-    hideAppLoading();
-    if (result?.ok) {
-      const canonicalNote = canonicalValidation?.ok
-        ? `、検算未完了分はサーバー正本${canonicalUpload.canonicalReportCount}件` : '';
-      finishSaveStatus(`クラウドに${allReports.length}件保存しました${canonicalNote}（ジャーナル原本も保管）`);
-    } else if (!result?.ok) {
-      finishSaveStatus(result?.error?.message || 'クラウド自動保存に失敗しました', true);
-    }
-    return result || { ok: false };
-  } catch (err) {
-    hideAppLoading();
-    console.error('autoBuildAndSaveAfterLoad error:', err);
-    finishSaveStatus('自動保存に失敗しました', true);
-    return { ok: false, error: err };
+    purgeLocalCloudDataCaches();
+    invalidateSavedReportsCache();
+    if (saved.size && STORE_KEY === storeKey) await renderSavedReports();
+  } catch (error) {
+    failures.push(error.message || '自動取り込みに失敗しました。');
   } finally {
-    startDateInput.value = prevStart;
-    endDateInput.value = prevEnd;
+    hideAppLoading();
   }
+  if (failures.length) {
+    finishSaveStatus(failures[0], true);
+    alert('取り込みで問題が見つかりました。' + '\n' + failures.join('\n'));
+    return { ok: false };
+  }
+  if (!saved.size) {
+    finishSaveStatus('自動作成できる売上がありません', true);
+    return { ok: false, reason: 'no-sales' };
+  }
+  finishSaveStatus('日別・月間レポートを' + saved.size + '件保存しました');
+  return { ok: true };
 }
 
 function inferMonthFromFolderName(name) {
@@ -8750,9 +8680,12 @@ async function renderSavedReports(filter='all'){
             ...(r.weatherByDate && typeof r.weatherByDate === 'object' ? r.weatherByDate : {}),
             ...(rebuilt.weatherByDate || {})
           };
+          const automaticImport = r.autoGeneratedFromPosJournal === true;
           r = rebuilt;
-          // 天候・客数・分類を反映した最新HTMLをクラウドへも残す（HTMLはStorage、数値はJSONB）
-          try { await writeSavedReports([r], [r]); } catch (_) {}
+          // 自動取り込みの月報はサーバーで更新する。閲覧時の再描画では表示だけ更新する。
+          if (!automaticImport) {
+            try { await writeSavedReports([r], [r]); } catch (_) {}
+          }
         } else {
           r = { ...r, sales };
         }
@@ -8910,6 +8843,7 @@ const categorySettingsStatus=document.getElementById('categorySettingsStatus');
 
 let activeReportTab = 'report';
 let items=[]; // {name, bytes, preview, total, extracted}
+let pendingJournalImport = Promise.resolve();
 
 function renderCategorySettings(){
   foodCodesInput.value=categorySettings.food;
@@ -9087,6 +9021,8 @@ function updatePeriodInputs() {
 
 async function addFiles(list){
   const files=[...list];
+  const storeKey = STORE_KEY;
+  const importItems = new Map();
   const total=files.length;
   if(!total){ hideLoading(); return; }
   showLoading('ファイルを読み込み中...', `0 / ${total} 件`);
@@ -9095,7 +9031,6 @@ async function addFiles(list){
   const enc=encSel.value, mode=modeSel.value;
   let duplicateFiles=0, metadataFiles=0;
   let processed=0;
-  let added=0;
   try{
     for(const f of files){
       processed++;
@@ -9122,10 +9057,14 @@ async function addFiles(list){
         }
       }
       const fingerprint=byteFingerprint(buf);
-      if(items.some(it=>!it.error&&it.fingerprint===fingerprint&&sameBytes(it.bytes,buf))){ duplicateFiles++; continue; }
-      const r=process(buf,enc,mode);
-      items.push({name,bytes:buf,lzhBytes,lzhName,fingerprint,preview:r.preview,total:r.total,extracted:r.extracted,summary:r.summary,audit:r.audit,sourceFolder:meta.sourceFolder,folderMonth:meta.folderMonth});
-      added++;
+      const duplicate = items.find(it => !it.error && it.fingerprint === fingerprint && sameBytes(it.bytes, buf));
+      const r = duplicate || process(buf,enc,mode);
+      const item = {name,bytes:buf,lzhBytes,lzhName,fingerprint,preview:r.preview,total:r.total,extracted:r.extracted,summary:r.summary,audit:r.audit,sourceFolder:meta.sourceFolder,folderMonth:meta.folderMonth};
+      const key = duplicate || item;
+      const queued = importItems.get(key);
+      if (!queued || (item.lzhBytes && !queued.lzhBytes)) importItems.set(key, item);
+      if (duplicate) duplicateFiles++;
+      else items.push(item);
     }
   }finally{
     render();
@@ -9134,13 +9073,16 @@ async function addFiles(list){
   }
 
   const notices=[];
-  if(duplicateFiles) notices.push(`同じ内容のファイル${duplicateFiles}件は重複集計を防ぐため追加しませんでした。`);
+  if(duplicateFiles) notices.push(`同じ内容のファイル${duplicateFiles}件は変換結果への重複追加を省略しました。`);
   if(metadataFiles) notices.push(`macOSの管理ファイル${metadataFiles}件は集計対象外として無視しました。`);
   if(notices.length) alert(notices.join('\n'));
 
-  // 読み込み成功分があれば、レポート作成→保存まで自動実行
-  if (added > 0 && items.some(it => !it.error && it.extracted > 0)) {
-    await autoBuildAndSaveAfterLoad();
+  // 再投入時も同じ月を更新できるよう、今回選んだ入力だけを送る。
+  const selected = [...importItems.values()];
+  if (selected.some(item => item.lzhBytes || item.extracted > 0)) {
+    const importRun = pendingJournalImport.then(() => autoBuildAndSaveAfterLoad(selected, storeKey));
+    pendingJournalImport = importRun.catch(() => {});
+    await importRun;
   }
 }
 

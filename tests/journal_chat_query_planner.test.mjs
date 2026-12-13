@@ -306,7 +306,7 @@ for (const name of [
   'aggregateSalesRows',
   'reviveSaleFromCloud',
   'reviveSalesList',
-  'validateBlockedCanonicalUploadResult',
+  'validateCanonicalJournalUpload',
   'sortWeekdayRows',
   'mergeWeekdayBreakdowns',
   'mergeHourlyBreakdowns',
@@ -488,24 +488,123 @@ test('browser POS parser v22 keeps no-payment sales, signed adjustments, and exa
   }
 });
 
-test('automatic import routes critical groups to server canonical reports and never saves a partial local report', () => {
-  const autoBuildSource = extractFunction(html, 'autoBuildAndSaveAfterLoad');
-  const localBuildSource = extractFunction(html, 'buildBothReports');
-  const uploadSource = extractFunction(html, 'uploadJournalsToCloud');
-  const criticalGuard = autoBuildSource.indexOf('if (audit.critical.length)');
-  const localBuild = autoBuildSource.indexOf('await buildBothReports(salesForGroup');
-  assert.ok(criticalGuard >= 0 && localBuild > criticalGuard, 'critical guard must run before local build');
-  assert.match(autoBuildSource, /blockedItems\.push\(\.\.\.groupItems\)[\s\S]*continue;/);
-  assert.match(autoBuildSource, /const blockedUploadItems = \[\.\.\.new Set\(blockedItems\)\]/);
-  assert.match(autoBuildSource, /validateBlockedCanonicalUploadResult\([\s\S]*blockedUploadItems\.length,[\s\S]*blockedTargetMonths/);
-  assert.match(autoBuildSource, /if \(!canonicalValidation\.ok\)[\s\S]*currentReport = null;/);
-  assert.match(autoBuildSource, /currentReport = null;/);
-  assert.match(uploadSource, /ok: \(failed === 0 \|\| journals\.length > 0\)/, '一般アップロードの部分成功契約は維持する');
-  assert.match(localBuildSource, /if \(audit\.critical\.length\)[\s\S]*return false;/);
-  assert.doesNotMatch(localBuildSource, /自動保存時は警告があっても月次分割を試行/);
+function journalImportTestContext(overrides = {}) {
+  const context = vm.createContext({
+    STORE_KEY: 'sample',
+    getAdminToken: () => 'fixture',
+    resolveLzhUploadPayload: item => item.lzhBytes,
+    abortAiRunsForReportChange() {},
+    currentReport: null,
+    showAppLoading() {},
+    hideAppLoading() {},
+    purgeLocalCloudDataCaches() {},
+    invalidateSavedReportsCache() {},
+    async renderSavedReports() {},
+    finishSaveStatus() {},
+    alert() {},
+    ...overrides,
+  });
+  vm.runInContext(extractFunction(html, 'validateCanonicalJournalUpload'), context);
+  vm.runInContext('async ' + extractFunction(html, 'autoBuildAndSaveAfterLoad'), context);
+  return context;
+}
+
+function successfulJournalUpload() {
+  return {
+    ok: true, sourceCount: 1, uploadableCount: 1, uploaded: 0, duplicates: 1,
+    repaired: 0, failed: 0, journals: [{id: 1, business_date: '2026-07-01'}],
+    canonicalReportCount: 2, canonicalSavedReportsOk: true, canonicalReportFailedCount: 0,
+    canonicalReportMonths: ['2026-07'],
+    canonicalReports: [
+      {month: '2026-07', kind: 'daily', id: 'saved-daily'},
+      {month: '2026-07', kind: 'monthly', id: 'saved-monthly'},
+    ],
+  };
+}
+
+test('LZH reimport uses the original upload API without a second report write', async () => {
+  let uploads = 0;
+  const errors = [];
+  const context = journalImportTestContext({
+    items: [],
+    pendingJournalImport: Promise.resolve(),
+    encSel: {value: 'shift_jis'},
+    modeSel: {value: 'success'},
+    folderMetaFromFile: () => ({}),
+    isLzh: () => true,
+    unlzh: bytes => ({bytes}),
+    byteFingerprint: bytes => String(bytes),
+    sameBytes: (a, b) => String(a) === String(b),
+    process: () => ({extracted: 1}),
+    showLoading() {},
+    hideLoading() {},
+    yieldToUI() {},
+    render() {},
+    finishSaveStatus(message, error = false) { if (error) errors.push(message); },
+    async uploadJournalsToCloud(items, storeKey) {
+      assert.equal(items.length, 1);
+      assert.equal(items[0].lzhName, 'sample.lzh');
+      assert.equal(storeKey, 'sample');
+      uploads++;
+      return successfulJournalUpload();
+    },
+  });
+  vm.runInContext('async ' + extractFunction(html, 'addFiles'), context);
+  const file = {name: 'sample.lzh', arrayBuffer: () => Uint8Array.of(1, 2, 3).buffer};
+
+  await context.addFiles([file]);
+  await context.addFiles([file]);
+  assert.equal(context.items.length, 1);
+  assert.equal(uploads, 2);
+  assert.deepEqual(errors, []);
 });
 
-test('blocked canonical upload fails closed on partial upload, JNL mix, or a missing monthly canonical report', () => {
+test('partial LZH upload reports the failure without writing a browser-generated report', async () => {
+  let notice = '';
+  const context = journalImportTestContext({
+    async uploadJournalsToCloud() {
+      return { ...successfulJournalUpload(), ok: false, failed: 1, fileFailures: ['原本を保管できませんでした'] };
+    },
+    alert(message) { notice = message; },
+  });
+
+  assert.equal((await context.autoBuildAndSaveAfterLoad([{lzhBytes: [1]}])).ok, false);
+  assert.match(notice, /原本を保管できませんでした/);
+});
+
+test('mixed import sends only the verified JNL days to the monthly import API', async () => {
+  const archive = {lzhBytes: [1], extracted: 1};
+  const journal = {extracted: 1};
+  const sales = [{date: '2026-07-02'}];
+  const calls = [];
+  const context = journalImportTestContext({
+    async uploadJournalsToCloud(items) {
+      assert.deepEqual([...items], [archive]);
+      calls.push('lzh');
+      return successfulJournalUpload();
+    },
+    async loadProductCategoryOverridesFromCloud() {},
+    collectSalesAudit(items) {
+      assert.deepEqual([...items], [journal]);
+      return {sales, critical: []};
+    },
+    buildCloudReportData({sales}) { return {sales}; },
+    async adminApiFetch(path, options) {
+      assert.equal(path, '/pos-journals/saved-reports/import');
+      assert.deepEqual(JSON.parse(options.body), {store_key: 'sample', month: '2026-07', data: {sales}});
+      calls.push('jnl');
+      return {ok: true, report_count: 2, reports: successfulJournalUpload().canonicalReports};
+    },
+  });
+
+  assert.equal((await context.autoBuildAndSaveAfterLoad([archive, journal])).ok, true);
+  assert.deepEqual(calls, ['lzh', 'jnl']);
+  context.collectSalesAudit = () => ({sales, critical: ['日計と不一致']});
+  assert.equal((await context.autoBuildAndSaveAfterLoad([journal])).ok, false);
+  assert.deepEqual(calls, ['lzh', 'jnl']);
+});
+
+test('automatic LZH upload fails closed on partial upload, JNL mix, or a missing monthly canonical report', () => {
   const complete = {
     ok: true,
     sourceCount: 2,
@@ -528,7 +627,7 @@ test('blocked canonical upload fails closed on partial upload, JNL mix, or a mis
     ],
   };
   assert.equal(
-    context.validateBlockedCanonicalUploadResult(complete, 2, ['2026-07', '2026-08']).ok,
+    context.validateCanonicalJournalUpload(complete, 2, ['2026-07', '2026-08']).ok,
     true,
   );
 
@@ -540,13 +639,13 @@ test('blocked canonical upload fails closed on partial upload, JNL mix, or a mis
     journals: [{ id: 1 }],
   };
   assert.equal(
-    context.validateBlockedCanonicalUploadResult(partial, 2, ['2026-07', '2026-08']).ok,
+    context.validateCanonicalJournalUpload(partial, 2, ['2026-07', '2026-08']).ok,
     false,
     '一般uploadが部分成功扱いでもblocked自動保存は拒否する',
   );
 
   const jnlMixed = { ...complete, uploadableCount: 1 };
-  const mixedResult = context.validateBlockedCanonicalUploadResult(jnlMixed, 2, ['2026-07', '2026-08']);
+  const mixedResult = context.validateCanonicalJournalUpload(jnlMixed, 2, ['2026-07', '2026-08']);
   assert.equal(mixedResult.ok, false);
   assert.match([...mixedResult.reasons].join(' / '), /LZH原本ではない/);
 
@@ -557,7 +656,7 @@ test('blocked canonical upload fails closed on partial upload, JNL mix, or a mis
       (report) => !(report.month === '2026-08' && report.kind === 'monthly'),
     ),
   };
-  const missingResult = context.validateBlockedCanonicalUploadResult(
+  const missingResult = context.validateCanonicalJournalUpload(
     missingMonthly,
     2,
     ['2026-07', '2026-08'],
@@ -572,7 +671,7 @@ test('blocked canonical upload fails closed on partial upload, JNL mix, or a mis
     canonicalReportFailures: [{ month: '2026-08', error: 'write failed' }],
   };
   assert.equal(
-    context.validateBlockedCanonicalUploadResult(savedReportFailure, 2, ['2026-07', '2026-08']).ok,
+    context.validateCanonicalJournalUpload(savedReportFailure, 2, ['2026-07', '2026-08']).ok,
     false,
   );
 });

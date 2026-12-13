@@ -2250,7 +2250,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Y
     yen(report.data.drinkTotal)
   }</div></div><div class="kpi"><div class="k-l">客数</div><div class="k-v">${
     escape(report.data.totalCustomers)
-  }名</div></div></div><section class="day-section"><h2>日別集計</h2><table class="month-table"><thead><tr><th>日付</th><th>売上</th><th>組数</th><th>客数</th></tr></thead><tbody>${dayRows}</tbody></table><h2>商品別集計</h2><table class="month-table"><thead><tr><th>商品</th><th>カテゴリ</th><th>点数</th><th>売上</th></tr></thead><tbody>${productRows}</tbody></table><p class="rv-note">電子ジャーナル画面へのLZH登録から自動作成された保存済みレポートです。数値・伝票・商品明細は保存データにも保持されています。</p></section></div></body></html>`;
+  }名</div></div></div><section class="day-section"><h2>日別集計</h2><table class="month-table"><thead><tr><th>日付</th><th>売上</th><th>組数</th><th>客数</th></tr></thead><tbody>${dayRows}</tbody></table><h2>商品別集計</h2><table class="month-table"><thead><tr><th>商品</th><th>カテゴリ</th><th>点数</th><th>売上</th></tr></thead><tbody>${productRows}</tbody></table><p class="rv-note">電子ジャーナルの取り込みから自動作成された保存済みレポートです。数値・伝票・商品明細は保存データにも保持されています。</p></section></div></body></html>`;
 }
 
 export function buildPosJournalSummary(params: {

@@ -220,6 +220,20 @@ test("POS upload rebuilds deterministic Journal Report daily and monthly rows", 
   assert.match(upload, /successes, \.\.\.repaired, \.\.\.duplicates/);
 });
 
+test("verified JNL imports use the same month save and preserve the LZH priority", () => {
+  assert.match(adminApi, /importMonthlyJournalReport = path === "\/pos-journals\/saved-reports\/import"/);
+  assert.match(adminApi, /saveSavedReport\(supabase, body, storeScope, importMonthlyJournalReport\)/);
+  const start = adminApi.indexOf("async function saveSavedReport(");
+  const end = adminApi.indexOf("async function deleteSavedReportItem(", start);
+  const handler = adminApi.slice(start, end);
+  assert.match(handler, /const storeKey = \(storeScope \|\| requestedStore\)\.toLowerCase\(\)/);
+  assert.match(handler, /status: 403[\s\S]*if \(importMonthly\)/);
+  assert.match(handler, /buildPosJournalDaysFromSavedReports/);
+  assert.match(handler, /upsertPosJournalAutoReports\(\s*supabase,\s*normalizePosJournalStoreKey\(storeKey\),\s*\[month\],\s*days,/);
+  assert.match(adminApi, /mergePosJournalDaysPreferPrimary\(monthImports, savedDays\)/);
+  assert.match(adminApi, /mergePosJournalDaysPreferPrimary\(storedDays, withImportedDays\)/);
+});
+
 test("POS upload UI reports automatic daily monthly creation and failures", () => {
   assert.match(page, /保存済みレポート（日別・月間）も同じ月の全原本から自動作成・更新/);
   assert.match(page, /var reportTotals=\{created:0,updated:0,failed:0\}/);
