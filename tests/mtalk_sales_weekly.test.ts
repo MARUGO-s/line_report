@@ -358,3 +358,11 @@ test("週報の共有リンク: 表は Edge Function だけが触れ、ページ
   // ログインしていれば先にログインで開く
   assert.ok(page.indexOf("sb.auth.getSession()") < page.indexOf("await loadShared(seq)"))
 })
+
+test("migration: 月曜8時の自動送信を止める（ジョブだけ外し、Bot・ルーム・関数は残す）", async () => {
+  const sql = await read("supabase/migrations/20261214230000_stop_sales_weekly_cron.sql")
+  assert.match(sql, /cron\.unschedule\('mtalk-sales-weekly-cron-job'\)/)
+  assert.doesNotMatch(sql, /cron\.schedule\(/)
+  assert.doesNotMatch(sql, /drop\s+(function|table)/i)
+  assert.doesNotMatch(sql, /delete\s+from/i)
+})

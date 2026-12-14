@@ -223,6 +223,8 @@ gourmet は取得の失敗を「一休（BISTRO CAVACAVA）：ログイン情報
 
 毎週月曜 8:00（JST、`cron.schedule('mtalk-sales-weekly-cron-job', '0 23 * * 0', ...)`）に、前週月〜日の全22店舗の売上を集計して M-talk に送ります。外部からの受け口ではなく、pg_cron から呼ぶ内部 Edge Function です（`isInternalCronAuthorized`、`verify_jwt = false`）。新しい秘密情報はありません。
 
+> **2026-12-14 追記: 毎週月曜 8:00 の自動送信は停止中。** migration `20261214230000_stop_sales_weekly_cron.sql` で pg_cron のジョブ `mtalk-sales-weekly-cron-job` だけを外しました。Bot・ルーム・これまでの投稿・週報ページ・共有リンク・Edge Function は残しています。再開するときは同じ `cron.schedule` を新しい migration で足します。
+
 - 送信元: 専用Bot「売上週報」（`00000000-0000-4000-8000-00000000b075`、店舗に属さない。migration `20261214120000_chat_sales_weekly_bot.sql`）。全店舗の売上が載るため、「貸借管理 報告」Botと同じく `chat_shares_affiliation` の例外で、このBotとの1対1・招待は現在の全権管理者だけ。店舗ルームには入れない。
 - 送り先: Botが参加しているグループのルーム（1対1・ゴミ箱・管理者通知を除く）。migration で新しいルーム「全店舗売上 週報」を作り、Botを参加させる（全権管理者は既存のトリガーで自動参加）。他のメンバーは全権管理者が後から招待する。
 - 数字: 売上は `fetchUnifiedDailySales`（日別修正 → ジャーナル → レシートの採用値、税込総売上）、予算は月間予算の日割り（`fetchDailyBudgetMapForMonth`、日別修正と休業日を反映）。管理画面・全店舗売上シートと同じ値です。
