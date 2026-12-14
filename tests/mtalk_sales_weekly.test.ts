@@ -81,7 +81,7 @@ test("店ごとの売上・予算比・前週比と、0円・データなし・�
   assert.equal(summary.monthBudgetedSales, 1_160_000 + 790_000 + 500_000)
   assert.equal(summary.monthBudget, 3_900_000)
   assert.equal(summary.monthBudgetedStoreCount, 3)
-  assert.equal(summary.monthDataStoreCount, 5)
+  assert.equal(summary.monthUnbudgetedDataStoreCount, 2)
 
   const { text, cards } = buildSalesWeeklyCard(summary, MONDAY_8AM)
   assert.match(text, /^\[全店舗売上\] 12\/7〜12\/13 の週次ふりかえり/)
@@ -103,6 +103,26 @@ test("店ごとの売上・予算比・前週比と、0円・データなし・�
   assert.match(json, /"label":"前週比","value":"±0%（±¥0）（両週ともデータのある2店）"/)
   assert.match(text, /前週比 ±0%/)
   assert.match(json, /"label":"C店","value":"データなし"/)
+})
+
+test("月初からの文: 予算のない店に売上が無ければ、予算のある店にデータが無くても範囲は全体", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const budget = new Map(days("2026-11-30", 32, 100_000))
+  // 予算のある店（A店）にはデータがあり、予算のある店（B店）はデータなし。予算のない店は無い
+  const all = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map(days("2026-12-01", 13, 100_000)), budgets: budget },
+    { key: "b", name: "B店", sales: new Map(), budgets: budget },
+  ])
+  assert.equal(all.monthUnbudgetedDataStoreCount, 0)
+  assert.match(JSON.stringify(buildSalesWeeklyCard(all, MONDAY_8AM).cards[0]), /12\/1〜12\/13の累計は ¥1,300,000、予算比 50%（予算 ¥2,600,000）です。/)
+  // 予算のある店（A・B）が2店でも、データのある予算なしの店（C店）があれば範囲を書き分ける
+  const mixed = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map(days("2026-12-01", 13, 100_000)), budgets: budget },
+    { key: "b", name: "B店", sales: new Map(), budgets: budget },
+    { key: "c", name: "C店", sales: new Map(days("2026-12-01", 13, 10_000)), budgets: new Map() },
+  ])
+  assert.equal(mixed.monthUnbudgetedDataStoreCount, 1)
+  assert.match(JSON.stringify(buildSalesWeeklyCard(mixed, MONDAY_8AM).cards[0]), /累計は ¥1,430,000。予算のある2店では ¥1,300,000、予算比 50%（予算 ¥2,600,000）です。/)
 })
 
 test("migration: Bot・ルーム・全権管理者だけの招待・月曜8時の cron", async () => {

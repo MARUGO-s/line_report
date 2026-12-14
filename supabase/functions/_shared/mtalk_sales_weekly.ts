@@ -73,8 +73,8 @@ export type SalesWeeklySummary = {
   monthBudgetedSales: number
   monthBudget: number
   monthBudgetedStoreCount: number
-  /** 月初から1日でも売上データのある店の数 */
-  monthDataStoreCount: number
+  /** 月初から売上データがあるのに予算のない店の数（予算比の範囲外の金額がある） */
+  monthUnbudgetedDataStoreCount: number
   noData: string[]
   zeroSales: string[]
   partial: { name: string; days: number }[]
@@ -182,7 +182,7 @@ export function summarizeSalesWeek(range: SalesWeekRange, inputs: SalesWeeklySto
     monthBudgetedSales: monthBudgeted.reduce((n, s) => n + s.monthSales, 0),
     monthBudget: monthBudgeted.reduce((n, s) => n + (s.monthBudget ?? 0), 0),
     monthBudgetedStoreCount: monthBudgeted.length,
-    monthDataStoreCount: stores.filter((s) => s.monthDataDays > 0).length,
+    monthUnbudgetedDataStoreCount: stores.filter((s) => s.monthDataDays > 0 && s.monthBudget == null).length,
     noData: stores.filter((s) => s.dataDays === 0).map((s) => s.name),
     zeroSales: stores.filter((s) => s.dataDays > 0 && s.weekSales === 0).map((s) => s.name),
     partial: stores
@@ -283,7 +283,7 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
   // 予算比の分子と分母は予算のある店だけ。予算のない店がある月は、その範囲の金額を並べて書く
   const monthLine = summary.monthBudget <= 0
     ? `${monthPeriod}の累計は ${yen(summary.monthSales)}です（予算は未登録）。`
-    : summary.monthBudgetedStoreCount < summary.monthDataStoreCount
+    : summary.monthUnbudgetedDataStoreCount > 0
       ? `${monthPeriod}の累計は ${yen(summary.monthSales)}。予算のある${summary.monthBudgetedStoreCount}店では ${yen(summary.monthBudgetedSales)}、${monthRatio}です。`
       : `${monthPeriod}の累計は ${yen(summary.monthSales)}、${monthRatio}です。`
   sections.push({ type: 'separator' }, { type: 'heading', text: '月初から' }, { type: 'note', size: 'sm', text: monthLine })
