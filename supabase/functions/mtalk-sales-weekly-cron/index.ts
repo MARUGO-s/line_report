@@ -10,6 +10,9 @@
  *   POST { "dry_run": true }    → 投稿せず、送り先（already_sent 付き）と組み立てたカードを返す
  *   POST { "week_start": "YYYY-MM-DD" } → その月曜から始まる週を対象にする（やり直し・確認用。月曜だけ）
  *
+ * カードには「グラフと店舗別の詳しいページを開く」ボタンを付ける（public/mtalk_sales_weekly.html。
+ * URL に鍵は入れず、ページは M-talk のログインとこのルームのメンバーであることを admin-api /chat-sales-weekly で確かめる）。
+ *
  * verify_jwt = false（pg_cron は利用者JWTを持たない）。関数入口で CRON_AUTH_TOKEN（または Vault の同じ値）を必須にする。
  * 売上は fetchUnifiedDailySales（日別修正 → ジャーナル → レシート）、予算は管理画面と同じ日割り（fetchDailyBudgetMapForMonth）。
  * 1つでもルームへの投稿に失敗すると 502（同じ週でやり直すと投稿済みのルームは飛ばす）。金額・本文はログへ出さない。
@@ -18,23 +21,15 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
 import { postChatCardIndependent } from "../_shared/chat_bridge.ts"
 import { isInternalCronAuthorized } from "../_shared/internal_cron_auth.ts"
-import { type BotRoomRow } from "../_shared/mtalk_external_post.ts"
-import { loanReportRooms } from "../_shared/mtalk_loan_report.ts"
-import { fetchUnifiedDailySales } from "../_shared/sales_reconciliation.ts"
-import { fetchDailyBudgetMapForMonth } from "../_shared/admin_receipt_sales.ts"
-import { listReceiptSheetsStores } from "../_shared/receipt_sheets_store_catalog.ts"
+import { loadSalesWeeklyStoreInputs, salesWeeklyBotRooms } from "../_shared/mtalk_sales_weekly_data.ts"
 import {
-  addDaysIso,
-  budgetMonths,
   buildSalesWeeklyCard,
-  previousSalesWeek,
+  resolveSalesWeekRange,
   SALES_WEEKLY_BOT_ID,
   SALES_WEEKLY_BOT_USERNAME,
   SALES_WEEKLY_CARD_KIND,
-  salesFetchRange,
-  type SalesWeeklyStoreInput,
-  type SalesWeekRange,
   salesWeeklyDedupeKey,
+  salesWeeklyPageUrl,
   summarizeSalesWeek,
 } from "../_shared/mtalk_sales_weekly.ts"
 
@@ -48,58 +43,22 @@ function respond(value: unknown, status = 200): Response {
   })
 }
 
-/** week_start（月曜）を指定したときの範囲。指定が無ければ先週。 */
-function resolveRange(weekStart: unknown): SalesWeekRange | null {
-  if (weekStart == null || weekStart === "") return previousSalesWeek()
-  const s = String(weekStart)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || new Date(`${s}T00:00:00Z`).getUTCDay() !== 1) return null
-  // その月曜の翌週の月曜を「今日」とみなす
-  const range = previousSalesWeek(new Date(Date.parse(`${addDaysIso(s, 7)}T00:00:00Z`) - 9 * 3_600_000))
-  return range.weekStart === s ? range : null
-}
-
-/** Bot が参加しているグループのルーム（1対1・ゴミ箱・管理者通知を除く）。 */
-async function botRooms(supabase: DbClient): Promise<{ id: number; name: string }[]> {
-  const { data: memberships, error } = await supabase.from("chat_group_members").select("group_id").eq("user_id", SALES_WEEKLY_BOT_ID).limit(1000)
-  if (error) throw new Error("bot rooms failed")
-  const groupIds = (memberships ?? []).map((m: { group_id: number }) => Number(m.group_id))
-  if (!groupIds.length) return []
-  const { data: groups, error: gError } = await supabase.from("chat_groups")
-    .select("id, group_name, is_direct, trashed_at, is_admin_notice_room, is_store_room").in("id", groupIds)
-  if (gError) throw new Error("bot rooms failed")
-  return loanReportRooms((groups ?? []) as BotRoomRow[])
-}
-
 async function alreadySent(supabase: DbClient, groupId: number, dedupeKey: string): Promise<boolean> {
   const { data } = await supabase.from("chat_alert_dispatches").select("message_id")
     .eq("kind", SALES_WEEKLY_CARD_KIND).eq("chat_group_id", groupId).eq("dedupe_key", dedupeKey).maybeSingle()
   return Boolean(data?.message_id)
 }
 
-async function loadStoreInputs(supabase: DbClient, range: SalesWeekRange): Promise<SalesWeeklyStoreInput[]> {
-  const { from, to } = salesFetchRange(range)
-  const months = budgetMonths(range)
-  const stores = listReceiptSheetsStores()
-  return await Promise.all(stores.map(async (store) => {
-    const [days, ...budgetMaps] = await Promise.all([
-      fetchUnifiedDailySales(supabase, store.storePartitionKey, from, to),
-      ...months.map((m) => fetchDailyBudgetMapForMonth(supabase, store.storePartitionKey, m)),
-    ])
-    const sales = new Map<string, number>()
-    for (const d of days) sales.set(d.date, d.gross_sales_yen)
-    const budgets = new Map<string, number>()
-    for (const map of budgetMaps) for (const [d, v] of map) budgets.set(d, v)
-    return { key: store.storePartitionKey, name: store.storeDisplayName, sales, budgets }
-  }))
-}
-
 async function run(supabase: DbClient, body: Record<string, unknown>) {
-  const range = resolveRange(body.week_start)
-  if (!range) return respond({ ok: false, error: "week_start は月曜の日付（YYYY-MM-DD）で指定してください" }, 400)
+  const range = resolveSalesWeekRange(body.week_start)
+  if (!range) return respond({ ok: false, error: "week_start は終わった週の月曜の日付（YYYY-MM-DD）で指定してください" }, 400)
   const dedupeKey = salesWeeklyDedupeKey(range)
-  const rooms = await botRooms(supabase)
-  const summary = summarizeSalesWeek(range, await loadStoreInputs(supabase, range))
-  const { text, cards } = buildSalesWeeklyCard(summary)
+  const rooms = await salesWeeklyBotRooms(supabase)
+  const summary = summarizeSalesWeek(range, await loadSalesWeeklyStoreInputs(supabase, range))
+  const createdAt = new Date()
+  // ルームごとに、そのルームから開く詳しいページへのボタンを付ける（URL に鍵は入れない。ページ側で M-talk のログインとメンバーを確かめる）
+  const cardFor = (groupId: number) => buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklyPageUrl(groupId, range.weekStart) })
+  const { text, cards } = rooms.length ? cardFor(rooms[0].id) : buildSalesWeeklyCard(summary, createdAt)
 
   if (body.dry_run === true) {
     return respond({
@@ -118,7 +77,8 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
   const results: { group_id: number; name: string; deduplicated: boolean }[] = []
   let failed = 0
   for (const room of rooms) {
-    const posted = await postChatCardIndependent(supabase, { groupId: room.id, text, cards, kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })
+    const roomCard = cardFor(room.id)
+    const posted = await postChatCardIndependent(supabase, { groupId: room.id, text: roomCard.text, cards: roomCard.cards, kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })
     if (!posted.ok) { failed++; continue }
     results.push({ group_id: room.id, name: room.name, deduplicated: Boolean(posted.skipped) })
   }

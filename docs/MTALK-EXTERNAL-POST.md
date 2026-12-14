@@ -230,3 +230,12 @@ gourmet は取得の失敗を「一休（BISTRO CAVACAVA）：ログイン情報
 - 冪等性: 同じルームに同じ週は1回だけ（`chat_alert_dispatches`、kind `sales_weekly_report`、キー `sales-weekly:<週の月曜>`）。どこか1店舗でも取得に失敗したら投稿せず 502（間違った数字を送らない）。送り先が無いと 404。
 - 手動確認: `POST` 本文 `{ "dry_run": true }` で投稿せずに送り先とカードを返す。`{ "week_start": "YYYY-MM-DD" }`（月曜）で週を指定できる。
 - 既存の週報・LINE送信・`mtalk-loan-report` の動きは変えていません。
+
+### 週報ページ（`public/mtalk_sales_weekly.html`、2026-12-14 追加）
+
+カードの「グラフと店舗別の詳しいページを開く」から開く、動きのある詳細ページです。
+
+- URL: `mtalk_sales_weekly.html?from=chat&group_id=<ルーム>&week_start=<週の月曜>`。鍵は入れない。M-talk と同じオリジンの Supabase ログイン（チャットJWT）で読む。M-talk のカードでは同じ画面で開く（`resolveMtalkSalesWeeklyLink`）。
+- データ: admin-api `GET /chat-sales-weekly?group_id=&week_start=`。`authenticateChatMember(..., "view")` に加え、そのルームに週報Bot（…b075）が参加していて 1対1・ゴミ箱・管理者通知ではないこと（`findSalesWeeklyRoom`）。つまりカードが届く人と同じ範囲。`week_start` は終わった週の月曜だけ。値はカードと同じ `summarizeSalesWeek` から作る（`buildSalesWeeklyPageData`）。ページから業務テーブルへは触れない。
+- 画面: 週の切り替え（前週・次週・一覧）、売上合計・予算比・前週比・月初からの予算比、日別グラフ（売上・予算・前週の同じ曜日、予算比表示に切替）、店舗ごとの予算比・前週比の横棒、予算に届かなかった店・伸びた店、店舗一覧（絞り込み・並べ替え・検索、タップで7日間のグラフと日別表）、0円・データ欠け（原因は推測しない）。
+- 既存の週報カードの本文・LINE送信は変えていない。カードにボタンが1つ増えるだけ。

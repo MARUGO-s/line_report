@@ -1,5 +1,12 @@
 # LINE Report Project Progress
 
+### 2026-12-14 - 全店舗売上 週報ページ（mtalk_sales_weekly.html）と週報カードのリンクを追加
+
+- 新ページ `public/mtalk_sales_weekly.html`（Chart.js、M-talk と同じログイン、URL に鍵なし）。週の切り替え・日別グラフ・店舗別の予算比／前週比・絞り込み・並べ替え・店舗ごとの7日間。
+- admin-api `GET /chat-sales-weekly`（チャットJWT＋週報Botのいるルームのメンバーだけ）。`_shared/mtalk_sales_weekly_data.ts` に読み込みとルーム判定を移し、cron と共用。
+- `mtalk-sales-weekly-cron` はルームごとにページのリンクボタンをカードへ付ける。M-talk はこのリンクを同じ画面で開く（`resolveMtalkSalesWeeklyLink`）。
+- テスト: `tests/mtalk_sales_weekly.test.ts` に4件、`tests/chat_file_links.test.mjs` に1件。既存の週報本文・LINE送信は変更なし。
+
 ### 2026-12-14 - M-talk「売上週報」Botと全店舗売上の週次ふりかえり（mtalk-sales-weekly-cron）を追加
 
 - 毎週月曜 8:00（JST）に前週月〜日の全22店舗の売上・予算比・前週比を集計し、新ルーム「全店舗売上 週報」へ専用Bot「売上週報」（…b075、店舗に属さない）として送る。

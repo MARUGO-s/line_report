@@ -776,11 +776,11 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 この節はリポジトリの実コード入口を区分コードへ対応付けた監査表です。
 `npm run help:check` は、新しい入口が未分類のまま追加された場合に失敗します。
 
-- 公開コード入口: 44件
+- 公開コード入口: 45件
 - Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
-- 共有TypeScriptモジュール: 122件
+- 共有TypeScriptモジュール: 123件
 - 補助・運用・レガシーコード: 41件
-- admin-api静的ルート: 149件
+- admin-api静的ルート: 150件
 - SQL migrations: 323件（全件の構文・関係はGraphify/knowledge:checkで監査）
 - テストファイル: 137件
 
@@ -818,6 +818,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `public/menu-logout.js` | SYS-02 / DEV-01 |
 | `public/message-search.html` | OPS-02 / DEV-01 |
 | `public/mtalk_journal_ai.html` | JAI-02 / DEV-01 |
+| `public/mtalk_sales_weekly.html` | SAL-04 / SAL-06 / OPS-01 / DEV-01 |
 | `public/mtalk_schedule.html` | RSV-01 / DEV-01 |
 | `public/mtalk-help.html` | OPS-01 / OPS-02 / JAI-02 / DEV-01 |
 | `public/mtalk-privacy.html` | OPS-01 / SEC-01 / DEV-01 |
@@ -948,6 +949,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/mtalk_room_id.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_room_settings.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_sales_weekly.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
+| `supabase/functions/_shared/mtalk_sales_weekly_data.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `supabase/functions/_shared/mtalk_schedule_register.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/mtalk_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_web_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
@@ -1074,6 +1076,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/chat-menu-knowledge-decision` | KNW-01 / KNW-02 / OPS-01 / DEV-02 |
 | `/chat-room-config` | OPS-01 / DEV-02 |
 | `/chat-room-purge` | OPS-01 / DEV-02 |
+| `/chat-sales-weekly` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `/chat-schedule` | RSV-01 / OPS-01 / DEV-02 |
 | `/chat-schedule/event` | RSV-01 / OPS-01 / DEV-02 |
 | `/chat-schedule/reservation` | RSV-01 / OPS-01 / DEV-02 |

@@ -580,6 +580,7 @@ test("sensitive browser pages declare a restrictive CSP and no-referrer policy",
   for (const file of [
     "public/foodcourt-weekly-report.html",
     "public/mtalk_schedule.html",
+    "public/mtalk_sales_weekly.html",
     "public/room_settings.html",
     "public/jnl2txt.html",
     "public/jnm/index.html",
