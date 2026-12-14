@@ -247,6 +247,7 @@ import JSZip from "https://esm.sh/jszip@3.10.1"
 import { isMtalkSyntheticRoomId, mtalkSyntheticRoomId } from "../_shared/mtalk_room_id.ts"
 import { buildSalesWeeklyPageData, previousSalesWeek, resolveSalesWeekRange, summarizeSalesWeek } from "../_shared/mtalk_sales_weekly.ts"
 import { findSalesWeeklyRoom, loadSalesWeeklyStoreInputs } from "../_shared/mtalk_sales_weekly_data.ts"
+import { resolveSalesWeeklyShareLink } from "../_shared/mtalk_sales_weekly_share.ts"
 import {
   ensureMtalkRoomSettings,
   loadMtalkStoreBot,
@@ -1591,6 +1592,17 @@ Deno.serve(async (req, info) => {
   if (req.method === "GET" && path === "/chat-sales-weekly") {
     try {
       return json(await handleChatSalesWeekly(req, url, supabase), 200)
+    } catch (e) {
+      const err = asAppError(e)
+      return json({ error: err.message }, err.status)
+    }
+  }
+
+  // 全店舗売上 週報ページの共有リンク（#k=鍵、期限2週間）。ログインなしで、鍵を発行した週・ルームの週報だけを返す。
+  // 鍵は URL に載せず POST の本文で受け取る。管理トークンは使わない。
+  if (req.method === "POST" && path === "/chat-sales-weekly-shared") {
+    try {
+      return json(await handleChatSalesWeeklyShared(workReq, supabase), 200)
     } catch (e) {
       const err = asAppError(e)
       return json({ error: err.message }, err.status)
@@ -6881,6 +6893,37 @@ async function handleChatSalesWeekly(
     ok: true,
     room: { group_id: room.id, name: room.name },
     latest_week_start: previousSalesWeek().weekStart,
+    generated_at: new Date().toISOString(),
+    ...buildSalesWeeklyPageData(summary, inputs),
+  }
+}
+
+/**
+ * 全店舗売上 週報ページの共有リンク（ログインなし）。
+ * 鍵（32バイト乱数）のハッシュが sales_weekly_share_links にあり、期限内で取り消されていないときだけ、
+ * 発行した週・ルームの週報を返す。ルームに週報Botが参加していなくなっていたら返さない。
+ * 週の切り替えはできない（latest_week_start も発行した週にする）。
+ */
+async function handleChatSalesWeeklyShared(
+  workReq: Request,
+  supabase: ReturnType<typeof createClient<any>>,
+): Promise<Record<string, unknown>> {
+  const body = await parseJson(workReq)
+  const link = await resolveSalesWeeklyShareLink(supabase, isRecord(body) ? body.key : undefined)
+  const invalid = { status: 401, message: "このリンクは無効か、期限が切れています。M-talk にログインしてから開いてください。" } satisfies AppError
+  if (!link) throw invalid
+  const room = await findSalesWeeklyRoom(supabase, link.groupId)
+  if (!room) throw invalid
+  const range = resolveSalesWeekRange(link.weekStart)
+  if (!range) throw invalid
+  const inputs = await loadSalesWeeklyStoreInputs(supabase, range)
+  const summary = summarizeSalesWeek(range, inputs)
+  return {
+    ok: true,
+    shared: true,
+    expires_at: link.expiresAt,
+    room: { group_id: room.id, name: room.name },
+    latest_week_start: range.weekStart,
     generated_at: new Date().toISOString(),
     ...buildSalesWeeklyPageData(summary, inputs),
   }
