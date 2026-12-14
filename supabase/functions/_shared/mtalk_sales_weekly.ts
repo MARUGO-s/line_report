@@ -49,6 +49,7 @@ export type SalesWeeklyStoreRow = {
   prevWeekSales: number
   prevWeekHasData: boolean
   monthSales: number
+  monthDataDays: number
   monthBudget: number | null
   dataDays: number
   /** 予算のある日（＝営業日）なのにデータが無い日 */
@@ -60,6 +61,10 @@ export type SalesWeeklySummary = {
   stores: SalesWeeklyStoreRow[]
   totalSales: number
   totalPrevSales: number
+  /** 先週・前々週とも売上データのある店だけの合計（全店の前週比の分子・分母） */
+  comparableSales: number
+  comparablePrevSales: number
+  comparableStoreCount: number
   /** 予算のある店だけの合計（予算比の分子・分母） */
   budgetedSales: number
   budgetedBudget: number
@@ -67,6 +72,9 @@ export type SalesWeeklySummary = {
   monthSales: number
   monthBudgetedSales: number
   monthBudget: number
+  monthBudgetedStoreCount: number
+  /** 月初から1日でも売上データのある店の数 */
+  monthDataStoreCount: number
   noData: string[]
   zeroSales: string[]
   partial: { name: string; days: number }[]
@@ -149,6 +157,7 @@ export function summarizeSalesWeek(range: SalesWeekRange, inputs: SalesWeeklySto
       prevWeekSales: p.sum,
       prevWeekHasData: p.count > 0,
       monthSales: m.sum,
+      monthDataDays: m.count,
       monthBudget: mb.sum > 0 ? mb.sum : null,
       dataDays: w.count,
       missingBudgetDays,
@@ -156,17 +165,24 @@ export function summarizeSalesWeek(range: SalesWeekRange, inputs: SalesWeeklySto
   })
   const budgeted = stores.filter((s) => s.weekBudget != null && s.dataDays > 0)
   const monthBudgeted = stores.filter((s) => s.monthBudget != null)
+  // データが来ていない店の前週分を「減った売上」と数えないよう、両週ともデータのある店だけで比べる
+  const comparable = stores.filter((s) => s.dataDays > 0 && s.prevWeekHasData)
   return {
     range,
     stores,
     totalSales: stores.reduce((n, s) => n + s.weekSales, 0),
     totalPrevSales: stores.reduce((n, s) => n + s.prevWeekSales, 0),
+    comparableSales: comparable.reduce((n, s) => n + s.weekSales, 0),
+    comparablePrevSales: comparable.reduce((n, s) => n + s.prevWeekSales, 0),
+    comparableStoreCount: comparable.length,
     budgetedSales: budgeted.reduce((n, s) => n + s.weekSales, 0),
     budgetedBudget: budgeted.reduce((n, s) => n + (s.weekBudget ?? 0), 0),
     budgetedStoreCount: budgeted.length,
     monthSales: stores.reduce((n, s) => n + s.monthSales, 0),
     monthBudgetedSales: monthBudgeted.reduce((n, s) => n + s.monthSales, 0),
     monthBudget: monthBudgeted.reduce((n, s) => n + (s.monthBudget ?? 0), 0),
+    monthBudgetedStoreCount: monthBudgeted.length,
+    monthDataStoreCount: stores.filter((s) => s.monthDataDays > 0).length,
     noData: stores.filter((s) => s.dataDays === 0).map((s) => s.name),
     zeroSales: stores.filter((s) => s.dataDays > 0 && s.weekSales === 0).map((s) => s.name),
     partial: stores
@@ -223,10 +239,13 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
       : ''
     totalRows.push({ label: '予算比', value: `${pct(summary.budgetedSales, summary.budgetedBudget)}${scope}・予算 ${yen(summary.budgetedBudget)}` })
   }
-  if (summary.totalPrevSales > 0) {
+  if (summary.comparablePrevSales > 0) {
+    const scope = summary.comparableStoreCount < summary.stores.length - summary.noData.length
+      ? `（両週ともデータのある${summary.comparableStoreCount}店）`
+      : ''
     totalRows.push({
       label: '前週比',
-      value: `${changePct(summary.totalSales, summary.totalPrevSales)}（${signedYen(summary.totalSales - summary.totalPrevSales)}）`,
+      value: `${changePct(summary.comparableSales, summary.comparablePrevSales)}（${signedYen(summary.comparableSales - summary.comparablePrevSales)}）${scope}`,
     })
   }
   sections.push({ type: 'heading', text: '全店' }, { type: 'fields', rows: totalRows })
@@ -259,9 +278,14 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
     rows: listed.map((s) => ({ label: s.name, value: storeLine(s) })),
   })
 
-  const monthLine = summary.monthBudget > 0
-    ? `${md(range.monthStart)}〜${md(range.weekEnd)}の累計は ${yen(summary.monthSales)}、予算比 ${pct(summary.monthBudgetedSales, summary.monthBudget)}（予算 ${yen(summary.monthBudget)}）です。`
-    : `${md(range.monthStart)}〜${md(range.weekEnd)}の累計は ${yen(summary.monthSales)}です（予算は未登録）。`
+  const monthPeriod = `${md(range.monthStart)}〜${md(range.weekEnd)}`
+  const monthRatio = `予算比 ${pct(summary.monthBudgetedSales, summary.monthBudget)}（予算 ${yen(summary.monthBudget)}）`
+  // 予算比の分子と分母は予算のある店だけ。予算のない店がある月は、その範囲の金額を並べて書く
+  const monthLine = summary.monthBudget <= 0
+    ? `${monthPeriod}の累計は ${yen(summary.monthSales)}です（予算は未登録）。`
+    : summary.monthBudgetedStoreCount < summary.monthDataStoreCount
+      ? `${monthPeriod}の累計は ${yen(summary.monthSales)}。予算のある${summary.monthBudgetedStoreCount}店では ${yen(summary.monthBudgetedSales)}、${monthRatio}です。`
+      : `${monthPeriod}の累計は ${yen(summary.monthSales)}、${monthRatio}です。`
   sections.push({ type: 'separator' }, { type: 'heading', text: '月初から' }, { type: 'note', size: 'sm', text: monthLine })
 
   const gaps: string[] = []
@@ -276,7 +300,7 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
 
   const head = [`売上合計 ${yen(summary.totalSales)}`]
   if (summary.budgetedBudget > 0) head.push(`予算比 ${pct(summary.budgetedSales, summary.budgetedBudget)}`)
-  if (summary.totalPrevSales > 0) head.push(`前週比 ${changePct(summary.totalSales, summary.totalPrevSales)}`)
+  if (summary.comparablePrevSales > 0) head.push(`前週比 ${changePct(summary.comparableSales, summary.comparablePrevSales)}`)
   return {
     text: `[全店舗売上] ${md(range.weekStart)}〜${md(range.weekEnd)} の週次ふりかえり\n${head.join('・')}`,
     cards: [{

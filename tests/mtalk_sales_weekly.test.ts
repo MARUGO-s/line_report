@@ -72,6 +72,16 @@ test("店ごとの売上・予算比・前週比と、0円・データなし・�
   assert.equal(summary.budgetedStoreCount, 3)
   assert.equal(summary.budgetedSales, 560_000 + 490_000 + 500_000)
   assert.equal(summary.budgetedBudget, 2_100_000)
+  // 全店の前週比は両週ともデータのある店だけ（A・B）。データの来ていないC店の前週分は減った売上に数えない
+  assert.equal(summary.comparableStoreCount, 2)
+  assert.equal(summary.comparableSales, 560_000 + 490_000)
+  assert.equal(summary.comparablePrevSales, 700_000 + 350_000)
+  // 月初からの予算比は予算のある店（A・B・E）だけ。予算のないC店・D店は累計にだけ入る
+  assert.equal(summary.monthSales, 1_160_000 + 790_000 + 60_000 + 0 + 500_000)
+  assert.equal(summary.monthBudgetedSales, 1_160_000 + 790_000 + 500_000)
+  assert.equal(summary.monthBudget, 3_900_000)
+  assert.equal(summary.monthBudgetedStoreCount, 3)
+  assert.equal(summary.monthDataStoreCount, 5)
 
   const { text, cards } = buildSalesWeeklyCard(summary, MONDAY_8AM)
   assert.match(text, /^\[全店舗売上\] 12\/7〜12\/13 の週次ふりかえり/)
@@ -89,7 +99,9 @@ test("店ごとの売上・予算比・前週比と、0円・データなし・�
   assert.match(json, /0円またはデータなし: D店、C店。/)
   assert.match(json, /一部の日のデータなし: E店（2日）。/)
   assert.match(json, /原因はまだ確認していません。/)
-  assert.match(json, /12\/1〜12\/13の累計は/)
+  assert.match(json, /12\/1〜12\/13の累計は ¥2,510,000。予算のある3店では ¥2,450,000、予算比 63%（予算 ¥3,900,000）です。/)
+  assert.match(json, /"label":"前週比","value":"±0%（±¥0）（両週ともデータのある2店）"/)
+  assert.match(text, /前週比 ±0%/)
   assert.match(json, /"label":"C店","value":"データなし"/)
 })
 
