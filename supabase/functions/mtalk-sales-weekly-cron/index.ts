@@ -10,8 +10,12 @@
  *   POST { "dry_run": true }    → 投稿せず、送り先（already_sent 付き）と組み立てたカードを返す
  *   POST { "week_start": "YYYY-MM-DD" } → その月曜から始まる週を対象にする（やり直し・確認用。月曜だけ）
  *
- * カードには「グラフと店舗別の詳しいページを開く」ボタンを付ける（public/mtalk_sales_weekly.html。
- * URL に鍵は入れず、ページは M-talk のログインとこのルームのメンバーであることを admin-api /chat-sales-weekly で確かめる）。
+ * カードには「グラフと店舗別の詳しいページを開く」ボタンを付ける（public/mtalk_sales_weekly.html）。
+ * 実際に投稿するときは、ルームごとにログインなしでも開ける期限付きの共有リンク（#k=鍵、2週間）を発行して使う
+ * （M-talk にログインしている人は期限に関係なくログインで開く）
+ * （_shared/mtalk_sales_weekly_share.ts、admin-api /chat-sales-weekly-shared）。発行に失敗したときは、
+ * これまでどおり M-talk のログインで開くリンク（/chat-sales-weekly）にして、投稿そのものは止めない。
+ * dry_run では共有リンクを発行しない（ログインで開くリンクのまま見せる）。
  *
  * verify_jwt = false（pg_cron は利用者JWTを持たない）。関数入口で CRON_AUTH_TOKEN（または Vault の同じ値）を必須にする。
  * 売上は fetchUnifiedDailySales（日別修正 → ジャーナル → レシート）、予算は管理画面と同じ日割り（fetchDailyBudgetMapForMonth）。
@@ -32,6 +36,7 @@ import {
   salesWeeklyPageUrl,
   summarizeSalesWeek,
 } from "../_shared/mtalk_sales_weekly.ts"
+import { issueSalesWeeklyShareLink, salesWeeklySharePageUrl } from "../_shared/mtalk_sales_weekly_share.ts"
 
 // deno-lint-ignore no-explicit-any
 type DbClient = any
@@ -77,7 +82,16 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
   const results: { group_id: number; name: string; deduplicated: boolean }[] = []
   let failed = 0
   for (const room of rooms) {
-    const roomCard = cardFor(room.id)
+    let roomCard = cardFor(room.id)
+    // まだこの週を送っていないルームだけ、ログインなしで開ける共有リンクを発行してボタンに使う
+    if (!(await alreadySent(supabase, room.id, dedupeKey))) {
+      try {
+        const share = await issueSalesWeeklyShareLink(supabase, { groupId: room.id, weekStart: range.weekStart })
+        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklySharePageUrl(share.token, room.id, range.weekStart) })
+      } catch {
+        console.error("[mtalk-sales-weekly-cron] share link issue failed; using login link")
+      }
+    }
     const posted = await postChatCardIndependent(supabase, { groupId: room.id, text: roomCard.text, cards: roomCard.cards, kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })
     if (!posted.ok) { failed++; continue }
     results.push({ group_id: room.id, name: room.name, deduplicated: Boolean(posted.skipped) })

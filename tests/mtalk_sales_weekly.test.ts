@@ -267,3 +267,94 @@ test("週報ページ: admin-api はチャットのログインと週報ルー�
   const data = await read("supabase/functions/_shared/mtalk_sales_weekly_data.ts")
   assert.match(data, /SALES_WEEKLY_BOT_ID/)
 })
+
+// ---------- 共有リンク（ログインなし、期限2週間） ----------
+import {
+  hashSalesWeeklyShareToken,
+  isSalesWeeklyShareToken,
+  issueSalesWeeklyShareLink,
+  resolveSalesWeeklyShareLink,
+  SALES_WEEKLY_SHARE_TTL_DAYS,
+  generateSalesWeeklyShareToken,
+  salesWeeklySharePageUrl,
+} from "../supabase/functions/_shared/mtalk_sales_weekly_share.ts"
+
+function fakeShareDb() {
+  const rows: Record<string, unknown>[] = []
+  return {
+    rows,
+    from(table: string) {
+      assert.equal(table, "sales_weekly_share_links")
+      const filters: [string, unknown][] = []
+      const q = {
+        insert: async (row: Record<string, unknown>) => { rows.push({ revoked_at: null, ...row }); return { error: null } },
+        select: () => q,
+        eq: (col: string, v: unknown) => { filters.push([col, v]); return q },
+        maybeSingle: async () => ({ data: rows.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+      }
+      return q
+    },
+  }
+}
+
+test("週報の共有リンク: 鍵は推測できない長さで、保存するのはハッシュだけ・期限は2週間", async () => {
+  assert.equal(SALES_WEEKLY_SHARE_TTL_DAYS, 14)
+  const a = generateSalesWeeklyShareToken()
+  const b = generateSalesWeeklyShareToken()
+  assert.ok(isSalesWeeklyShareToken(a))
+  assert.notEqual(a, b)
+  assert.equal(isSalesWeeklyShareToken("short"), false)
+  assert.equal(isSalesWeeklyShareToken(a + "x"), false)
+
+  const db = fakeShareDb()
+  const now = new Date("2026-12-14T00:00:00Z")
+  const issued = await issueSalesWeeklyShareLink(db, { groupId: 52, weekStart: "2026-12-07", now })
+  assert.equal(issued.expiresAt, "2026-12-28T00:00:00.000Z")
+  assert.equal(db.rows.length, 1)
+  assert.equal(db.rows[0].token_hash, await hashSalesWeeklyShareToken(issued.token))
+  assert.ok(!JSON.stringify(db.rows).includes(issued.token))
+
+  const url = salesWeeklySharePageUrl(issued.token, 52, "2026-12-07")
+  assert.equal(url, `${salesWeeklyPageUrl(52, "2026-12-07")}#k=${issued.token}`)
+  assert.ok(url.startsWith(SALES_WEEKLY_PAGE_BASE + "?"))
+})
+
+test("週報の共有リンク: 期限切れ・取り消し・知らない鍵では開けない", async () => {
+  const db = fakeShareDb()
+  const now = new Date("2026-12-14T00:00:00Z")
+  const { token } = await issueSalesWeeklyShareLink(db, { groupId: 52, weekStart: "2026-12-07", now })
+  assert.deepEqual(await resolveSalesWeeklyShareLink(db, token, new Date("2026-12-27T23:59:00Z")), {
+    groupId: 52, weekStart: "2026-12-07", expiresAt: "2026-12-28T00:00:00.000Z",
+  })
+  assert.equal(await resolveSalesWeeklyShareLink(db, token, new Date("2026-12-28T00:00:00Z")), null)
+  assert.equal(await resolveSalesWeeklyShareLink(db, generateSalesWeeklyShareToken(), now), null)
+  assert.equal(await resolveSalesWeeklyShareLink(db, "not-a-key", now), null)
+  assert.equal(await resolveSalesWeeklyShareLink(db, undefined, now), null)
+  db.rows[0].revoked_at = "2026-12-15T00:00:00Z"
+  assert.equal(await resolveSalesWeeklyShareLink(db, token, now), null)
+})
+
+test("週報の共有リンク: 表は Edge Function だけが触れ、ページはログイン中ならログインで開く", async () => {
+  const migration = await read("supabase/migrations/20261214210000_sales_weekly_share_links.sql")
+  assert.match(migration, /enable row level security/)
+  assert.match(migration, /revoke all on public\.sales_weekly_share_links from public, anon, authenticated/)
+  assert.doesNotMatch(migration, /create policy/)
+
+  const api = await read("supabase/functions/admin-api/index.ts")
+  assert.match(api, /req\.method === "POST" && path === "\/chat-sales-weekly-shared"/)
+  assert.match(api, /resolveSalesWeeklyShareLink\(supabase, isRecord\(body\) \? body\.key : undefined\)/)
+  // ログイン付きのルートはそのまま
+  assert.match(api, /req\.method === "GET" && path === "\/chat-sales-weekly"\)/)
+
+  const cron = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
+  assert.match(cron, /issueSalesWeeklyShareLink/)
+  assert.match(cron, /using login link/)
+
+  const page = await read("public/mtalk_sales_weekly.html")
+  // 鍵はフラグメントから読み、URL のクエリには載せない
+  assert.match(page, /location\.hash/)
+  assert.match(page, /\/chat-sales-weekly-shared/)
+  assert.match(page, /body: JSON\.stringify\(\{ key: shareKey \}\)/)
+  // ログインしていれば先にログインで開く
+  assert.ok(page.indexOf("sb.auth.getSession()") < page.indexOf("await loadShared(seq)"))
+})
