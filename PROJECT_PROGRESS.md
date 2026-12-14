@@ -1,5 +1,12 @@
 # LINE Report Project Progress
 
+### 2026-12-14 - M-talk「売上週報」Botと全店舗売上の週次ふりかえり（mtalk-sales-weekly-cron）を追加
+
+- 毎週月曜 8:00（JST）に前週月〜日の全22店舗の売上・予算比・前週比を集計し、新ルーム「全店舗売上 週報」へ専用Bot「売上週報」（…b075、店舗に属さない）として送る。
+- migration `20261214120000_chat_sales_weekly_bot.sql`: Bot 作成、`chat_shares_affiliation` に b075 の例外（1対1・招待は全権管理者だけ）、ルーム作成とBot参加、`invoke_mtalk_sales_weekly_cron()` と pg_cron 登録。
+- Edge `mtalk-sales-weekly-cron`（内部cron認証、`dry_run`・`week_start`）と `_shared/mtalk_sales_weekly.ts`。`admin_receipt_sales.ts` に `fetchDailyBudgetMapForMonth` を追加（既存関数は変更なし）。
+- テスト: `tests/mtalk_sales_weekly.test.ts`（5件）を `test:chat` に追加。`npm run check`・`test:structure` 成功。既存の週報・LINE送信は変更なし。
+
 ### 2026-12-13 - Journal Reportの自動取り込みで既存の月次レポートを更新
 
 LZHは電子ジャーナルと同じ保存処理を利用し、検算済みのJNLは営業日単位で同じ更新処理に統合する。店舗・月・種別が同じレポートのIDを再利用する。

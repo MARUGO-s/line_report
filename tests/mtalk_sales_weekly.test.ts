@@ -1,0 +1,158 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import test from "node:test"
+import {
+  budgetMonths,
+  buildSalesWeeklyCard,
+  previousSalesWeek,
+  SALES_WEEKLY_BOT_ID,
+  SALES_WEEKLY_CARD_KIND,
+  SALES_WEEKLY_ROOM_NAME,
+  salesFetchRange,
+  salesWeeklyDedupeKey,
+  summarizeSalesWeek,
+} from "../supabase/functions/_shared/mtalk_sales_weekly.ts"
+
+const root = new URL("..", import.meta.url)
+const read = (relative: string) => readFile(new URL(relative, root), "utf8")
+const MIGRATION = "supabase/migrations/20261214120000_chat_sales_weekly_bot.sql"
+
+// 2026-12-14（月）8:00 JST に動いたとき
+const MONDAY_8AM = new Date("2026-12-13T23:00:00Z")
+
+const days = (from: string, n: number, value: number) => {
+  const out: [string, number][] = []
+  const base = Date.parse(`${from}T00:00:00Z`)
+  for (let i = 0; i < n; i++) out.push([new Date(base + i * 86_400_000).toISOString().slice(0, 10), value])
+  return out
+}
+
+test("先週は月〜日、前々週と月初からの範囲も出す（JST）", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  assert.deepEqual(r, {
+    weekStart: "2026-12-07",
+    weekEnd: "2026-12-13",
+    prevWeekStart: "2026-11-30",
+    prevWeekEnd: "2026-12-06",
+    monthStart: "2026-12-01",
+  })
+  // 日曜の夜（JST）なら前の週
+  assert.equal(previousSalesWeek(new Date("2026-12-13T14:00:00Z")).weekStart, "2026-11-30")
+  // 月をまたぐ週は、日曜の月の1日から累計し、予算は両方の月を読む
+  const cross = previousSalesWeek(new Date("2027-01-04T23:00:00Z"))
+  assert.equal(cross.weekStart, "2026-12-28")
+  assert.equal(cross.weekEnd, "2027-01-03")
+  assert.equal(cross.monthStart, "2027-01-01")
+  assert.deepEqual(salesFetchRange(cross), { from: "2026-12-21", to: "2027-01-03" })
+  assert.deepEqual(budgetMonths(cross), ["2026-12", "2027-01"])
+  assert.equal(salesWeeklyDedupeKey(r), "sales-weekly:2026-12-07")
+})
+
+test("店ごとの売上・予算比・前週比と、0円・データなし・一部欠けを分ける", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const budget = new Map(days("2026-11-30", 32, 100_000))
+  const summary = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map([...days("2026-11-30", 7, 100_000), ...days("2026-12-07", 7, 80_000)]), budgets: budget },
+    { key: "b", name: "B店", sales: new Map([...days("2026-11-30", 7, 50_000), ...days("2026-12-07", 7, 70_000)]), budgets: budget },
+    { key: "c", name: "C店", sales: new Map(days("2026-11-30", 7, 10_000)), budgets: new Map() },
+    { key: "d", name: "D店", sales: new Map(days("2026-12-07", 7, 0)), budgets: new Map() },
+    { key: "e", name: "E店", sales: new Map(days("2026-12-07", 5, 100_000)), budgets: budget },
+  ])
+  const a = summary.stores.find((s) => s.key === "a")!
+  assert.equal(a.weekSales, 560_000)
+  assert.equal(a.weekBudget, 700_000)
+  assert.equal(a.prevWeekSales, 700_000)
+  assert.equal(a.monthSales, 1_160_000)
+  assert.equal(a.monthBudget, 1_300_000)
+  assert.deepEqual(summary.noData, ["C店"])
+  assert.deepEqual(summary.zeroSales, ["D店"])
+  assert.deepEqual(summary.partial, [{ name: "E店", days: 2 }])
+  assert.equal(summary.totalSales, 560_000 + 490_000 + 0 + 500_000)
+  // 予算比は予算のある店だけ（A・B・E）
+  assert.equal(summary.budgetedStoreCount, 3)
+  assert.equal(summary.budgetedSales, 560_000 + 490_000 + 500_000)
+  assert.equal(summary.budgetedBudget, 2_100_000)
+  // 全店の前週比は両週ともデータのある店だけ（A・B）。データの来ていないC店の前週分は減った売上に数えない
+  assert.equal(summary.comparableStoreCount, 2)
+  assert.equal(summary.comparableSales, 560_000 + 490_000)
+  assert.equal(summary.comparablePrevSales, 700_000 + 350_000)
+  // 月初からの予算比は予算のある店（A・B・E）だけ。予算のないC店・D店は累計にだけ入る
+  assert.equal(summary.monthSales, 1_160_000 + 790_000 + 60_000 + 0 + 500_000)
+  assert.equal(summary.monthBudgetedSales, 1_160_000 + 790_000 + 500_000)
+  assert.equal(summary.monthBudget, 3_900_000)
+  assert.equal(summary.monthBudgetedStoreCount, 3)
+  assert.equal(summary.monthUnbudgetedDataStoreCount, 2)
+
+  const { text, cards } = buildSalesWeeklyCard(summary, MONDAY_8AM)
+  assert.match(text, /^\[全店舗売上\] 12\/7〜12\/13 の週次ふりかえり/)
+  const card = cards[0]
+  assert.equal(card.header?.subtitle, "12/7(月)〜12/13(日) · 12/14 8:00 作成")
+  const json = JSON.stringify(card)
+  // 遅れている店は予算比の低い順、伸びた店は前週比の大きい順
+  const headings = card.sections.filter((s) => s.type === "heading").map((s) => (s as { text: string }).text)
+  assert.deepEqual(headings, ["全店", "予算に届かなかった店", "前週より伸びた店", "店舗別", "月初から"])
+  const behind = card.sections[card.sections.findIndex((s) => s.type === "heading" && s.text === "予算に届かなかった店") + 1] as { rows: { label: string; value: string }[] }
+  assert.deepEqual(behind.rows.map((r) => r.label), ["B店", "E店", "A店"])
+  assert.equal(behind.rows[0].value, "70%（-¥210,000）")
+  const grew = card.sections[card.sections.findIndex((s) => s.type === "heading" && s.text === "前週より伸びた店") + 1] as { rows: { label: string; value: string }[] }
+  assert.deepEqual(grew.rows, [{ label: "B店", value: "+40%（+¥140,000）" }])
+  assert.match(json, /0円またはデータなし: D店、C店。/)
+  assert.match(json, /一部の日のデータなし: E店（2日）。/)
+  assert.match(json, /原因はまだ確認していません。/)
+  assert.match(json, /12\/1〜12\/13の累計は ¥2,510,000。予算のある3店では ¥2,450,000、予算比 63%（予算 ¥3,900,000）です。/)
+  assert.match(json, /"label":"前週比","value":"±0%（±¥0）（両週ともデータのある2店）"/)
+  assert.match(text, /前週比 ±0%/)
+  assert.match(json, /"label":"C店","value":"データなし"/)
+})
+
+test("月初からの文: 予算のない店に売上が無ければ、予算のある店にデータが無くても範囲は全体", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const budget = new Map(days("2026-11-30", 32, 100_000))
+  // 予算のある店（A店）にはデータがあり、予算のある店（B店）はデータなし。予算のない店は無い
+  const all = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map(days("2026-12-01", 13, 100_000)), budgets: budget },
+    { key: "b", name: "B店", sales: new Map(), budgets: budget },
+  ])
+  assert.equal(all.monthUnbudgetedDataStoreCount, 0)
+  assert.match(JSON.stringify(buildSalesWeeklyCard(all, MONDAY_8AM).cards[0]), /12\/1〜12\/13の累計は ¥1,300,000、予算比 50%（予算 ¥2,600,000）です。/)
+  // 予算のある店（A・B）が2店でも、データのある予算なしの店（C店）があれば範囲を書き分ける
+  const mixed = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map(days("2026-12-01", 13, 100_000)), budgets: budget },
+    { key: "b", name: "B店", sales: new Map(), budgets: budget },
+    { key: "c", name: "C店", sales: new Map(days("2026-12-01", 13, 10_000)), budgets: new Map() },
+  ])
+  assert.equal(mixed.monthUnbudgetedDataStoreCount, 1)
+  assert.match(JSON.stringify(buildSalesWeeklyCard(mixed, MONDAY_8AM).cards[0]), /累計は ¥1,430,000。予算のある2店では ¥1,300,000、予算比 50%（予算 ¥2,600,000）です。/)
+})
+
+test("migration: Bot・ルーム・全権管理者だけの招待・月曜8時の cron", async () => {
+  const sql = await read(MIGRATION)
+  assert.ok(sql.includes(`'${SALES_WEEKLY_BOT_ID}'`))
+  assert.match(sql, /'sales-weekly-bot@marugo\.invalid'/)
+  assert.match(sql, /'infinity'/)
+  assert.match(sql, /values \('00000000-0000-4000-8000-00000000b075', '売上週報', true\)/)
+  assert.ok(sql.includes(`v_name constant text := '${SALES_WEEKLY_ROOM_NAME}'`))
+  // 何度流してもルームは1つ
+  assert.match(sql, /where g\.created_by = v_bot\s+and g\.group_name = v_name/)
+  // 既存の b074 の例外はそのまま、b075 を足す
+  assert.match(sql, /p_b = v_loan_report_bot or p_b = v_sales_weekly_bot then\s+return public\.chat_is_full_admin\(p_a\)/)
+  assert.match(sql, /p_a = v_loan_report_bot or p_a = v_sales_weekly_bot then\s+return public\.chat_is_full_admin\(p_b\)/)
+  assert.match(sql, /revoke all on function public\.chat_shares_affiliation\(uuid, uuid\)\s+from public, anon, authenticated/)
+  assert.match(sql, /revoke all on function public\.invoke_mtalk_sales_weekly_cron\(\) from public, anon, authenticated/)
+  assert.match(sql, /cron\.schedule\('mtalk-sales-weekly-cron-job', '0 23 \* \* 0'/)
+  assert.match(sql, /resolve_edge_cron_auth_token\(\)/)
+})
+
+test("関数: cron の認証・Bot・重複防止・設定", async () => {
+  const fn = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
+  assert.match(fn, /isInternalCronAuthorized\(req, supabase\)/)
+  assert.match(fn, /postChatCardIndependent\(/)
+  assert.match(fn, /kind: SALES_WEEKLY_CARD_KIND/)
+  assert.match(fn, /fetchUnifiedDailySales\(/)
+  assert.match(fn, /fetchDailyBudgetMapForMonth\(/)
+  assert.equal(SALES_WEEKLY_CARD_KIND, "sales_weekly_report")
+  const config = await read("supabase/config.toml")
+  assert.match(config, /\[functions\.mtalk-sales-weekly-cron\]\nverify_jwt = false/)
+  const ownership = JSON.parse(await read("knowledge/supabase-ownership.json"))
+  assert.ok(ownership.ownedFunctions.includes("mtalk-sales-weekly-cron"))
+})

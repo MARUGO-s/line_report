@@ -1,0 +1,316 @@
+// ---------- 全店舗売上の週次ふりかえり（mtalk-sales-weekly-cron） ----------
+// 毎週月曜 8:00（JST）に pg_cron が mtalk-sales-weekly-cron を起動し、先週（月〜日）の全店舗の売上を
+// 専用Bot「売上週報」（…b075）として、Bot が参加しているルーム（既定は migration で作る「全店舗売上 週報」）へ投稿する。
+//
+// - 売上: 各店の日別の採用値（fetchUnifiedDailySales。日別修正 → ジャーナル → レシート）の税込総売上。
+// - 予算: 管理画面の「売上分析」と同じ日割り（月間予算 × 曜日・祝日の重み、日別の直接入力が優先）。
+// - 店舗: スプレッドシート連携と同じ RECEIPT_SHEETS_STORE_CATALOG（全店舗売上スプレッドシートと同じ並び）。
+// - 中身: 全店の合計 → 予算に届かなかった店 → 前週より伸びた店 → 店舗別 → 月初からの累計 →
+//   0円・データなしの店（原因は推測しない）。
+// ここは計算とカードの組み立てだけ（DB・ネットワークに触れない）。テストは tests/mtalk_sales_weekly.test.ts。
+import type { ChatCard, ChatCardSection } from './chat_bridge.ts'
+
+export const SALES_WEEKLY_BOT_ID = '00000000-0000-4000-8000-00000000b075'
+export const SALES_WEEKLY_BOT_USERNAME = '売上週報'
+export const SALES_WEEKLY_ROOM_NAME = '全店舗売上 週報'
+export const SALES_WEEKLY_CARD_KIND = 'sales_weekly_report'
+export const SALES_WEEKLY_LIST_MAX = 5
+
+const DAY_MS = 86_400_000
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
+
+export type SalesWeekRange = {
+  /** 先週の月曜（YYYY-MM-DD、JST の暦日） */
+  weekStart: string
+  /** 先週の日曜 */
+  weekEnd: string
+  /** 前々週の月曜（前週比の比較用） */
+  prevWeekStart: string
+  /** 前々週の日曜 */
+  prevWeekEnd: string
+  /** weekEnd の月の1日（月初からの累計用） */
+  monthStart: string
+}
+
+export type SalesWeeklyStoreInput = {
+  key: string
+  name: string
+  /** データがある日だけ（日付 → 税込総売上）。prevWeekStart〜weekEnd と monthStart〜weekEnd を含む。 */
+  sales: Map<string, number>
+  /** 日別予算（日付 → 円）。予算が無い店は空。 */
+  budgets: Map<string, number>
+}
+
+export type SalesWeeklyStoreRow = {
+  key: string
+  name: string
+  weekSales: number
+  weekBudget: number | null
+  prevWeekSales: number
+  prevWeekHasData: boolean
+  monthSales: number
+  monthDataDays: number
+  monthBudget: number | null
+  dataDays: number
+  /** 予算のある日（＝営業日）なのにデータが無い日 */
+  missingBudgetDays: number
+}
+
+export type SalesWeeklySummary = {
+  range: SalesWeekRange
+  stores: SalesWeeklyStoreRow[]
+  totalSales: number
+  totalPrevSales: number
+  /** 先週・前々週とも売上データのある店だけの合計（全店の前週比の分子・分母） */
+  comparableSales: number
+  comparablePrevSales: number
+  comparableStoreCount: number
+  /** 予算のある店だけの合計（予算比の分子・分母） */
+  budgetedSales: number
+  budgetedBudget: number
+  budgetedStoreCount: number
+  monthSales: number
+  monthBudgetedSales: number
+  monthBudget: number
+  monthBudgetedStoreCount: number
+  /** 月初から売上データがあるのに予算のない店の数（予算比の範囲外の金額がある） */
+  monthUnbudgetedDataStoreCount: number
+  noData: string[]
+  zeroSales: string[]
+  partial: { name: string; days: number }[]
+}
+
+function isoFromUtcMs(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+function utcMs(iso: string): number {
+  return Date.parse(`${iso}T00:00:00Z`)
+}
+
+export function addDaysIso(iso: string, days: number): string {
+  return isoFromUtcMs(utcMs(iso) + days * DAY_MS)
+}
+
+/** 先週（月〜日、JST）。月曜に動けば「昨日まで」の7日。 */
+export function previousSalesWeek(now: Date = new Date()): SalesWeekRange {
+  const todayJst = isoFromUtcMs(now.getTime() + 9 * 3_600_000)
+  const dow = new Date(`${todayJst}T00:00:00Z`).getUTCDay() // 0=日
+  const thisMonday = addDaysIso(todayJst, -((dow + 6) % 7))
+  const weekStart = addDaysIso(thisMonday, -7)
+  const weekEnd = addDaysIso(thisMonday, -1)
+  return {
+    weekStart,
+    weekEnd,
+    prevWeekStart: addDaysIso(weekStart, -7),
+    prevWeekEnd: addDaysIso(weekStart, -1),
+    monthStart: `${weekEnd.slice(0, 7)}-01`,
+  }
+}
+
+export function datesBetween(from: string, toInclusive: string): string[] {
+  const out: string[] = []
+  for (let d = from; d <= toInclusive; d = addDaysIso(d, 1)) out.push(d)
+  return out
+}
+
+/** 取得が必要な期間（前々週の月曜〜先週の日曜、と月初〜先週の日曜のうち早いほうから）。 */
+export function salesFetchRange(range: SalesWeekRange): { from: string; to: string } {
+  return { from: range.prevWeekStart < range.monthStart ? range.prevWeekStart : range.monthStart, to: range.weekEnd }
+}
+
+/** 予算が必要な月（YYYY-MM）。先週と月初からの累計がまたぐ月。 */
+export function budgetMonths(range: SalesWeekRange): string[] {
+  const months = new Set<string>()
+  for (const d of datesBetween(salesFetchRange(range).from, range.weekEnd)) months.add(d.slice(0, 7))
+  return [...months].sort()
+}
+
+function sumOver(map: Map<string, number>, dates: string[]): { sum: number; count: number } {
+  let sum = 0
+  let count = 0
+  for (const d of dates) {
+    const v = map.get(d)
+    if (v == null) continue
+    sum += v
+    count += 1
+  }
+  return { sum, count }
+}
+
+export function summarizeSalesWeek(range: SalesWeekRange, inputs: SalesWeeklyStoreInput[]): SalesWeeklySummary {
+  const week = datesBetween(range.weekStart, range.weekEnd)
+  const prev = datesBetween(range.prevWeekStart, range.prevWeekEnd)
+  const month = datesBetween(range.monthStart, range.weekEnd)
+  const stores: SalesWeeklyStoreRow[] = inputs.map((s) => {
+    const w = sumOver(s.sales, week)
+    const p = sumOver(s.sales, prev)
+    const m = sumOver(s.sales, month)
+    const wb = sumOver(s.budgets, week)
+    const mb = sumOver(s.budgets, month)
+    const missingBudgetDays = week.filter((d) => (s.budgets.get(d) ?? 0) > 0 && !s.sales.has(d)).length
+    return {
+      key: s.key,
+      name: s.name,
+      weekSales: w.sum,
+      weekBudget: wb.sum > 0 ? wb.sum : null,
+      prevWeekSales: p.sum,
+      prevWeekHasData: p.count > 0,
+      monthSales: m.sum,
+      monthDataDays: m.count,
+      monthBudget: mb.sum > 0 ? mb.sum : null,
+      dataDays: w.count,
+      missingBudgetDays,
+    }
+  })
+  const budgeted = stores.filter((s) => s.weekBudget != null && s.dataDays > 0)
+  const monthBudgeted = stores.filter((s) => s.monthBudget != null)
+  // データが来ていない店の前週分を「減った売上」と数えないよう、両週ともデータのある店だけで比べる
+  const comparable = stores.filter((s) => s.dataDays > 0 && s.prevWeekHasData)
+  return {
+    range,
+    stores,
+    totalSales: stores.reduce((n, s) => n + s.weekSales, 0),
+    totalPrevSales: stores.reduce((n, s) => n + s.prevWeekSales, 0),
+    comparableSales: comparable.reduce((n, s) => n + s.weekSales, 0),
+    comparablePrevSales: comparable.reduce((n, s) => n + s.prevWeekSales, 0),
+    comparableStoreCount: comparable.length,
+    budgetedSales: budgeted.reduce((n, s) => n + s.weekSales, 0),
+    budgetedBudget: budgeted.reduce((n, s) => n + (s.weekBudget ?? 0), 0),
+    budgetedStoreCount: budgeted.length,
+    monthSales: stores.reduce((n, s) => n + s.monthSales, 0),
+    monthBudgetedSales: monthBudgeted.reduce((n, s) => n + s.monthSales, 0),
+    monthBudget: monthBudgeted.reduce((n, s) => n + (s.monthBudget ?? 0), 0),
+    monthBudgetedStoreCount: monthBudgeted.length,
+    monthUnbudgetedDataStoreCount: stores.filter((s) => s.monthDataDays > 0 && s.monthBudget == null).length,
+    noData: stores.filter((s) => s.dataDays === 0).map((s) => s.name),
+    zeroSales: stores.filter((s) => s.dataDays > 0 && s.weekSales === 0).map((s) => s.name),
+    partial: stores
+      .filter((s) => s.dataDays > 0 && s.weekSales > 0 && s.missingBudgetDays > 0)
+      .map((s) => ({ name: s.name, days: s.missingBudgetDays })),
+  }
+}
+
+export function yen(n: number): string {
+  return `${n < 0 ? '-' : ''}¥${Math.abs(Math.round(n)).toLocaleString('ja-JP')}`
+}
+
+function signedYen(n: number): string {
+  return `${n > 0 ? '+' : n < 0 ? '-' : '±'}¥${Math.abs(Math.round(n)).toLocaleString('ja-JP')}`
+}
+
+function pct(numerator: number, denominator: number): string {
+  return `${Math.round((numerator / denominator) * 100)}%`
+}
+
+function changePct(now: number, before: number): string {
+  const v = Math.round(((now - before) / before) * 100)
+  return `${v > 0 ? '+' : v < 0 ? '' : '±'}${v}%`
+}
+
+function md(iso: string): string {
+  return `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+}
+
+function mdw(iso: string): string {
+  return `${md(iso)}(${WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]})`
+}
+
+function storeLine(s: SalesWeeklyStoreRow): string {
+  if (s.dataDays === 0) return 'データなし'
+  const parts = [yen(s.weekSales)]
+  if (s.weekBudget != null) parts.push(`予算比 ${pct(s.weekSales, s.weekBudget)}`)
+  if (s.prevWeekHasData && s.prevWeekSales > 0) parts.push(`前週比 ${changePct(s.weekSales, s.prevWeekSales)}`)
+  return parts.join('・')
+}
+
+/** 投稿するカードと、トーク一覧・通知用の文。 */
+export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Date = new Date()): { text: string; cards: ChatCard[] } {
+  const { range } = summary
+  const createdJst = new Date(createdAt.getTime() + 9 * 3_600_000)
+  const created = `${createdJst.getUTCMonth() + 1}/${createdJst.getUTCDate()} ${createdJst.getUTCHours()}:${String(createdJst.getUTCMinutes()).padStart(2, '0')}`
+  const period = `${mdw(range.weekStart)}〜${mdw(range.weekEnd)}`
+  const sections: ChatCardSection[] = []
+
+  const totalRows: { label: string; value: string }[] = [{ label: '売上合計', value: yen(summary.totalSales) }]
+  if (summary.budgetedBudget > 0) {
+    const scope = summary.budgetedStoreCount < summary.stores.length - summary.noData.length
+      ? `（予算のある${summary.budgetedStoreCount}店）`
+      : ''
+    totalRows.push({ label: '予算比', value: `${pct(summary.budgetedSales, summary.budgetedBudget)}${scope}・予算 ${yen(summary.budgetedBudget)}` })
+  }
+  if (summary.comparablePrevSales > 0) {
+    const scope = summary.comparableStoreCount < summary.stores.length - summary.noData.length
+      ? `（両週ともデータのある${summary.comparableStoreCount}店）`
+      : ''
+    totalRows.push({
+      label: '前週比',
+      value: `${changePct(summary.comparableSales, summary.comparablePrevSales)}（${signedYen(summary.comparableSales - summary.comparablePrevSales)}）${scope}`,
+    })
+  }
+  sections.push({ type: 'heading', text: '全店' }, { type: 'fields', rows: totalRows })
+
+  const behind = summary.stores
+    .filter((s) => s.dataDays > 0 && s.weekBudget != null && s.weekSales < s.weekBudget)
+    .sort((a, b) => a.weekSales / (a.weekBudget ?? 1) - b.weekSales / (b.weekBudget ?? 1))
+    .slice(0, SALES_WEEKLY_LIST_MAX)
+  if (behind.length) {
+    sections.push({ type: 'separator' }, { type: 'heading', text: '予算に届かなかった店' }, {
+      type: 'fields',
+      rows: behind.map((s) => ({ label: s.name, value: `${pct(s.weekSales, s.weekBudget ?? 1)}（${signedYen(s.weekSales - (s.weekBudget ?? 0))}）` })),
+    })
+  }
+
+  const grew = summary.stores
+    .filter((s) => s.dataDays > 0 && s.prevWeekHasData && s.prevWeekSales > 0 && s.weekSales > s.prevWeekSales)
+    .sort((a, b) => b.weekSales / b.prevWeekSales - a.weekSales / a.prevWeekSales)
+    .slice(0, SALES_WEEKLY_LIST_MAX)
+  if (grew.length) {
+    sections.push({ type: 'separator' }, { type: 'heading', text: '前週より伸びた店' }, {
+      type: 'fields',
+      rows: grew.map((s) => ({ label: s.name, value: `${changePct(s.weekSales, s.prevWeekSales)}（${signedYen(s.weekSales - s.prevWeekSales)}）` })),
+    })
+  }
+
+  const listed = [...summary.stores].sort((a, b) => b.weekSales - a.weekSales)
+  sections.push({ type: 'separator' }, { type: 'heading', text: '店舗別' }, {
+    type: 'fields',
+    rows: listed.map((s) => ({ label: s.name, value: storeLine(s) })),
+  })
+
+  const monthPeriod = `${md(range.monthStart)}〜${md(range.weekEnd)}`
+  const monthRatio = `予算比 ${pct(summary.monthBudgetedSales, summary.monthBudget)}（予算 ${yen(summary.monthBudget)}）`
+  // 予算比の分子と分母は予算のある店だけ。予算のない店がある月は、その範囲の金額を並べて書く
+  const monthLine = summary.monthBudget <= 0
+    ? `${monthPeriod}の累計は ${yen(summary.monthSales)}です（予算は未登録）。`
+    : summary.monthUnbudgetedDataStoreCount > 0
+      ? `${monthPeriod}の累計は ${yen(summary.monthSales)}。予算のある${summary.monthBudgetedStoreCount}店では ${yen(summary.monthBudgetedSales)}、${monthRatio}です。`
+      : `${monthPeriod}の累計は ${yen(summary.monthSales)}、${monthRatio}です。`
+  sections.push({ type: 'separator' }, { type: 'heading', text: '月初から' }, { type: 'note', size: 'sm', text: monthLine })
+
+  const gaps: string[] = []
+  const empty = [...summary.zeroSales, ...summary.noData]
+  if (empty.length) gaps.push(`0円またはデータなし: ${empty.join('、')}。`)
+  if (summary.partial.length) {
+    gaps.push(`一部の日のデータなし: ${summary.partial.map((p) => `${p.name}（${p.days}日）`).join('、')}。`)
+  }
+  if (gaps.length) gaps.push('原因はまだ確認していません。')
+  gaps.push('金額は税込の総売上（日別修正 → ジャーナル → レシートの採用値）、予算は月間予算の日割りです。')
+  sections.push({ type: 'separator' }, { type: 'note', size: 'xs', text: gaps.join('\n') })
+
+  const head = [`売上合計 ${yen(summary.totalSales)}`]
+  if (summary.budgetedBudget > 0) head.push(`予算比 ${pct(summary.budgetedSales, summary.budgetedBudget)}`)
+  if (summary.comparablePrevSales > 0) head.push(`前週比 ${changePct(summary.comparableSales, summary.comparablePrevSales)}`)
+  return {
+    text: `[全店舗売上] ${md(range.weekStart)}〜${md(range.weekEnd)} の週次ふりかえり\n${head.join('・')}`,
+    cards: [{
+      header: { eyebrow: '全店舗売上', title: '週次ふりかえり', subtitle: `${period} · ${created} 作成` },
+      sections,
+    }],
+  }
+}
+
+/** 同じルームに同じ週は1回だけ（chat_alert_dispatches）。 */
+export function salesWeeklyDedupeKey(range: SalesWeekRange): string {
+  return `sales-weekly:${range.weekStart}`
+}

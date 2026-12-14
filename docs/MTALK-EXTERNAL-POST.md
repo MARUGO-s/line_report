@@ -218,3 +218,15 @@ gourmet は取得の失敗を「一休（BISTRO CAVACAVA）：ログイン情報
 - `dry_run: true`: 投稿せず（1対1も作らず）、送り先の全権管理者名・ルーム（`already_sent` 付き）と組み立てたカードを返す。
 - 応答: `{ ok, bot_name, targets: [{ group_id, name, kind: "direct" | "room", deduplicated }], deduplicated }`
 - 配備: migration（main への push で `db push`）→ `supabase secrets set LOAN_MTALK_TOKEN=... --project-ref hocbnifuactbvmyjraxy`（32文字以上）→ Actions が `mtalk-loan-report` を配備 → 貸借管理の GAS のスクリプトプロパティに同じトークンを設定。
+
+## 全店舗売上の週次ふりかえり（`mtalk-sales-weekly-cron`、2026-12-14）
+
+毎週月曜 8:00（JST、`cron.schedule('mtalk-sales-weekly-cron-job', '0 23 * * 0', ...)`）に、前週月〜日の全22店舗の売上を集計して M-talk に送ります。外部からの受け口ではなく、pg_cron から呼ぶ内部 Edge Function です（`isInternalCronAuthorized`、`verify_jwt = false`）。新しい秘密情報はありません。
+
+- 送信元: 専用Bot「売上週報」（`00000000-0000-4000-8000-00000000b075`、店舗に属さない。migration `20261214120000_chat_sales_weekly_bot.sql`）。全店舗の売上が載るため、「貸借管理 報告」Botと同じく `chat_shares_affiliation` の例外で、このBotとの1対1・招待は現在の全権管理者だけ。店舗ルームには入れない。
+- 送り先: Botが参加しているグループのルーム（1対1・ゴミ箱・管理者通知を除く）。migration で新しいルーム「全店舗売上 週報」を作り、Botを参加させる（全権管理者は既存のトリガーで自動参加）。他のメンバーは全権管理者が後から招待する。
+- 数字: 売上は `fetchUnifiedDailySales`（日別修正 → ジャーナル → レシートの採用値、税込総売上）、予算は月間予算の日割り（`fetchDailyBudgetMapForMonth`、日別修正と休業日を反映）。管理画面・全店舗売上シートと同じ値です。
+- カード: 全店の売上合計・予算比・前週比、予算に届かなかった店（予算比の低い順）、前週より伸びた店、店舗別、月初からの累計予算比を一文、最後に 0円・データなしの店を一文（原因は推測しない）。
+- 冪等性: 同じルームに同じ週は1回だけ（`chat_alert_dispatches`、kind `sales_weekly_report`、キー `sales-weekly:<週の月曜>`）。どこか1店舗でも取得に失敗したら投稿せず 502（間違った数字を送らない）。送り先が無いと 404。
+- 手動確認: `POST` 本文 `{ "dry_run": true }` で投稿せずに送り先とカードを返す。`{ "week_start": "YYYY-MM-DD" }`（月曜）で週を指定できる。
+- 既存の週報・LINE送信・`mtalk-loan-report` の動きは変えていません。
