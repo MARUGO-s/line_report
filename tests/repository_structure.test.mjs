@@ -32,6 +32,7 @@ const publicSiteFiles = [
   'chat-admin.html',
   'mtalk-help.html',
   'mtalk_schedule.html',
+  'mtalk_sales_weekly.html',
   'chat.webmanifest',
   'chat-sw.js',
   'pages-config.js',

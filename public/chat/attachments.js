@@ -1006,6 +1006,11 @@ function renderCardAction(action, groupId) {
     if (!schedule.url) return `<button type="button" class="${actionClass}" disabled title="M-talkのルームから開いてください">${label}</button>`;
     return `<a class="${actionClass}" href="${escapeHtml(schedule.url)}">${label}</a>`;
   }
+  const salesWeekly = typeof resolveMtalkSalesWeeklyLink === 'function' ? resolveMtalkSalesWeeklyLink(action.url, groupId) : null;
+  if (salesWeekly) {
+    if (!salesWeekly.url) return `<button type="button" class="${actionClass}" disabled title="M-talkのルームから開いてください">${label}</button>`;
+    return `<a class="${actionClass}" href="${escapeHtml(salesWeekly.url)}">${label}</a>`;
+  }
   const url = safeHttpUrl(action.url);
   if (!url) return '';
   return `<a class="${actionClass}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;

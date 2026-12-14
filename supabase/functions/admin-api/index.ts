@@ -245,6 +245,8 @@ import {
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
 import JSZip from "https://esm.sh/jszip@3.10.1"
 import { isMtalkSyntheticRoomId, mtalkSyntheticRoomId } from "../_shared/mtalk_room_id.ts"
+import { buildSalesWeeklyPageData, previousSalesWeek, resolveSalesWeekRange, summarizeSalesWeek } from "../_shared/mtalk_sales_weekly.ts"
+import { findSalesWeeklyRoom, loadSalesWeeklyStoreInputs } from "../_shared/mtalk_sales_weekly_data.ts"
 import {
   ensureMtalkRoomSettings,
   loadMtalkStoreBot,
@@ -1578,6 +1580,17 @@ Deno.serve(async (req, info) => {
         return await handleChatScheduleEvent(req, workReq, url, supabase)
       }
       throw { status: 405, message: "Method not allowed." } satisfies AppError
+    } catch (e) {
+      const err = asAppError(e)
+      return json({ error: err.message }, err.status)
+    }
+  }
+
+  // M-talk の全店舗売上 週報ページ（public/mtalk_sales_weekly.html）。チャットJWTで、
+  // 週報Bot（…b075）が参加しているルームのメンバーだけが読める（カードと同じ範囲）。管理トークンは使わない。
+  if (req.method === "GET" && path === "/chat-sales-weekly") {
+    try {
+      return json(await handleChatSalesWeekly(req, url, supabase), 200)
     } catch (e) {
       const err = asAppError(e)
       return json({ error: err.message }, err.status)
@@ -6836,6 +6849,41 @@ async function parseChatScheduleBody(req: Request, workReq: Request): Promise<Re
     throw { status: 400, message: "Invalid JSON body." } satisfies AppError
   }
   return body
+}
+
+/**
+ * 全店舗売上 週報ページのデータ。
+ * 1. チャットJWT＋このルームの閲覧権限（authenticateChatMember）
+ * 2. このルームに週報Botが参加していて、1対1・ゴミ箱・管理者通知ではない（＝週報カードが届くルーム）
+ * カードを受け取る人と同じ範囲にだけ見せる。値はカードと同じ summarizeSalesWeek から作る。
+ */
+async function handleChatSalesWeekly(
+  req: Request,
+  url: URL,
+  supabase: ReturnType<typeof createClient>,
+): Promise<Record<string, unknown>> {
+  const groupId = Number(url.searchParams.get("group_id") ?? "")
+  if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+    throw { status: 400, message: "group_id is required." } satisfies AppError
+  }
+  await authenticateChatMember(req, supabase as ReturnType<typeof createClient<any>>, groupId, "view")
+  const room = await findSalesWeeklyRoom(supabase, groupId)
+  if (!room) {
+    throw { status: 403, message: "このルームでは全店舗売上の週報を見られません。" } satisfies AppError
+  }
+  const range = resolveSalesWeekRange(url.searchParams.get("week_start") ?? "")
+  if (!range) {
+    throw { status: 400, message: "week_start は終わった週の月曜（YYYY-MM-DD）で指定してください。" } satisfies AppError
+  }
+  const inputs = await loadSalesWeeklyStoreInputs(supabase, range)
+  const summary = summarizeSalesWeek(range, inputs)
+  return {
+    ok: true,
+    room: { group_id: room.id, name: room.name },
+    latest_week_start: previousSalesWeek().weekStart,
+    generated_at: new Date().toISOString(),
+    ...buildSalesWeeklyPageData(summary, inputs),
+  }
 }
 
 async function handleChatSchedule(

@@ -15,6 +15,8 @@ export const SALES_WEEKLY_BOT_USERNAME = '売上週報'
 export const SALES_WEEKLY_ROOM_NAME = '全店舗売上 週報'
 export const SALES_WEEKLY_CARD_KIND = 'sales_weekly_report'
 export const SALES_WEEKLY_LIST_MAX = 5
+/** 週報の詳しいページ（M-talk のログインで開く。データは admin-api /chat-sales-weekly から読む）。 */
+export const SALES_WEEKLY_PAGE_BASE = 'https://marugo-s.github.io/line_report/mtalk_sales_weekly.html'
 
 const DAY_MS = 86_400_000
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
@@ -106,6 +108,21 @@ export function previousSalesWeek(now: Date = new Date()): SalesWeekRange {
     prevWeekEnd: addDaysIso(weekStart, -1),
     monthStart: `${weekEnd.slice(0, 7)}-01`,
   }
+}
+
+/**
+ * week_start（月曜、YYYY-MM-DD）から週の範囲を作る。省略なら先週。
+ * 月曜でない・形式が違う・まだ終わっていない週（先週より後）は null。
+ */
+export function resolveSalesWeekRange(weekStart: unknown, now: Date = new Date()): SalesWeekRange | null {
+  const latest = previousSalesWeek(now)
+  if (weekStart == null || weekStart === '') return latest
+  const s = String(weekStart)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(utcMs(s)) || isoFromUtcMs(utcMs(s)) !== s) return null
+  if (new Date(`${s}T00:00:00Z`).getUTCDay() !== 1 || s > latest.weekStart) return null
+  // その月曜の翌週の月曜を「今日」とみなす
+  const range = previousSalesWeek(new Date(utcMs(addDaysIso(s, 7)) - 9 * 3_600_000))
+  return range.weekStart === s ? range : null
 }
 
 export function datesBetween(from: string, toInclusive: string): string[] {
@@ -225,7 +242,11 @@ function storeLine(s: SalesWeeklyStoreRow): string {
 }
 
 /** 投稿するカードと、トーク一覧・通知用の文。 */
-export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Date = new Date()): { text: string; cards: ChatCard[] } {
+export function buildSalesWeeklyCard(
+  summary: SalesWeeklySummary,
+  createdAt: Date = new Date(),
+  options: { pageUrl?: string | null } = {},
+): { text: string; cards: ChatCard[] } {
   const { range } = summary
   const createdJst = new Date(createdAt.getTime() + 9 * 3_600_000)
   const created = `${createdJst.getUTCMonth() + 1}/${createdJst.getUTCDate()} ${createdJst.getUTCHours()}:${String(createdJst.getUTCMinutes()).padStart(2, '0')}`
@@ -306,6 +327,7 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
     cards: [{
       header: { eyebrow: '全店舗売上', title: '週次ふりかえり', subtitle: `${period} · ${created} 作成` },
       sections,
+      ...(options.pageUrl ? { action: { label: 'グラフと店舗別の詳しいページを開く', url: options.pageUrl, style: 'primary' as const } } : {}),
     }],
   }
 }
@@ -313,4 +335,129 @@ export function buildSalesWeeklyCard(summary: SalesWeeklySummary, createdAt: Dat
 /** 同じルームに同じ週は1回だけ（chat_alert_dispatches）。 */
 export function salesWeeklyDedupeKey(range: SalesWeekRange): string {
   return `sales-weekly:${range.weekStart}`
+}
+
+/** カードのボタンから開くページ（ログイン必須。URL に鍵は入れない）。 */
+export function salesWeeklyPageUrl(groupId: number, weekStart: string): string {
+  const params = new URLSearchParams({ from: 'chat', group_id: String(groupId), week_start: weekStart })
+  return `${SALES_WEEKLY_PAGE_BASE}?${params.toString()}`
+}
+
+export type SalesWeeklyPageDay = {
+  date: string
+  /** その日の売上（データのある店の合計）。どの店にもデータが無ければ null。 */
+  sales: number | null
+  /** その日の予算（予算のある店の合計）。 */
+  budget: number | null
+  /** 前週の同じ曜日の売上 */
+  prev_sales: number | null
+  /** その日にデータのあった店の数 */
+  stores_with_data: number
+}
+
+export type SalesWeeklyPageStoreDay = { date: string; sales: number | null; budget: number | null; prev_sales: number | null }
+
+export type SalesWeeklyPageStore = {
+  key: string
+  name: string
+  week_sales: number
+  week_budget: number | null
+  prev_week_sales: number
+  prev_week_has_data: boolean
+  month_sales: number
+  month_data_days: number
+  month_budget: number | null
+  data_days: number
+  missing_budget_days: number
+  daily: SalesWeeklyPageStoreDay[]
+}
+
+export type SalesWeeklyPageData = {
+  week: { start: string; end: string; prev_start: string; prev_end: string; month_start: string }
+  totals: {
+    store_count: number
+    sales: number
+    prev_sales: number
+    comparable_sales: number
+    comparable_prev_sales: number
+    comparable_store_count: number
+    budgeted_sales: number
+    budgeted_budget: number
+    budgeted_store_count: number
+    month_sales: number
+    month_budgeted_sales: number
+    month_budget: number
+    month_budgeted_store_count: number
+    month_unbudgeted_data_store_count: number
+  }
+  days: SalesWeeklyPageDay[]
+  stores: SalesWeeklyPageStore[]
+  gaps: { no_data: string[]; zero_sales: string[]; partial: { name: string; days: number }[] }
+}
+
+/**
+ * ページ用のデータ。合計・店舗行はカードと同じ summarizeSalesWeek の値をそのまま使い、
+ * グラフ用に日別（全店合計と店ごと、前週の同じ曜日つき）を足す。
+ */
+export function buildSalesWeeklyPageData(summary: SalesWeeklySummary, inputs: SalesWeeklyStoreInput[]): SalesWeeklyPageData {
+  const { range } = summary
+  const week = datesBetween(range.weekStart, range.weekEnd)
+  const byKey = new Map(inputs.map((input) => [input.key, input]))
+  const stores: SalesWeeklyPageStore[] = summary.stores.map((row) => {
+    const input = byKey.get(row.key)
+    return {
+      key: row.key,
+      name: row.name,
+      week_sales: row.weekSales,
+      week_budget: row.weekBudget,
+      prev_week_sales: row.prevWeekSales,
+      prev_week_has_data: row.prevWeekHasData,
+      month_sales: row.monthSales,
+      month_data_days: row.monthDataDays,
+      month_budget: row.monthBudget,
+      data_days: row.dataDays,
+      missing_budget_days: row.missingBudgetDays,
+      daily: week.map((date) => ({
+        date,
+        sales: input?.sales.get(date) ?? null,
+        budget: input?.budgets.get(date) ?? null,
+        prev_sales: input?.sales.get(addDaysIso(date, -7)) ?? null,
+      })),
+    }
+  })
+  const days: SalesWeeklyPageDay[] = week.map((date, i) => {
+    let sales: number | null = null
+    let budget: number | null = null
+    let prev: number | null = null
+    let withData = 0
+    for (const store of stores) {
+      const d = store.daily[i]
+      if (d.sales != null) { sales = (sales ?? 0) + d.sales; withData += 1 }
+      if (d.budget != null) budget = (budget ?? 0) + d.budget
+      if (d.prev_sales != null) prev = (prev ?? 0) + d.prev_sales
+    }
+    return { date, sales, budget, prev_sales: prev, stores_with_data: withData }
+  })
+  return {
+    week: { start: range.weekStart, end: range.weekEnd, prev_start: range.prevWeekStart, prev_end: range.prevWeekEnd, month_start: range.monthStart },
+    totals: {
+      store_count: summary.stores.length,
+      sales: summary.totalSales,
+      prev_sales: summary.totalPrevSales,
+      comparable_sales: summary.comparableSales,
+      comparable_prev_sales: summary.comparablePrevSales,
+      comparable_store_count: summary.comparableStoreCount,
+      budgeted_sales: summary.budgetedSales,
+      budgeted_budget: summary.budgetedBudget,
+      budgeted_store_count: summary.budgetedStoreCount,
+      month_sales: summary.monthSales,
+      month_budgeted_sales: summary.monthBudgetedSales,
+      month_budget: summary.monthBudget,
+      month_budgeted_store_count: summary.monthBudgetedStoreCount,
+      month_unbudgeted_data_store_count: summary.monthUnbudgetedDataStoreCount,
+    },
+    days,
+    stores,
+    gaps: { no_data: summary.noData, zero_sales: summary.zeroSales, partial: summary.partial },
+  }
 }

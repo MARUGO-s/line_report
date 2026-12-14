@@ -4,12 +4,16 @@ import test from "node:test"
 import {
   budgetMonths,
   buildSalesWeeklyCard,
+  buildSalesWeeklyPageData,
   previousSalesWeek,
+  resolveSalesWeekRange,
+  SALES_WEEKLY_PAGE_BASE,
   SALES_WEEKLY_BOT_ID,
   SALES_WEEKLY_CARD_KIND,
   SALES_WEEKLY_ROOM_NAME,
   salesFetchRange,
   salesWeeklyDedupeKey,
+  salesWeeklyPageUrl,
   summarizeSalesWeek,
 } from "../supabase/functions/_shared/mtalk_sales_weekly.ts"
 
@@ -148,11 +152,83 @@ test("関数: cron の認証・Bot・重複防止・設定", async () => {
   assert.match(fn, /isInternalCronAuthorized\(req, supabase\)/)
   assert.match(fn, /postChatCardIndependent\(/)
   assert.match(fn, /kind: SALES_WEEKLY_CARD_KIND/)
-  assert.match(fn, /fetchUnifiedDailySales\(/)
-  assert.match(fn, /fetchDailyBudgetMapForMonth\(/)
+  assert.match(fn, /loadSalesWeeklyStoreInputs\(/)
+  assert.match(fn, /salesWeeklyPageUrl\(/)
+  const data = await read("supabase/functions/_shared/mtalk_sales_weekly_data.ts")
+  assert.match(data, /fetchUnifiedDailySales\(/)
+  assert.match(data, /fetchDailyBudgetMapForMonth\(/)
   assert.equal(SALES_WEEKLY_CARD_KIND, "sales_weekly_report")
   const config = await read("supabase/config.toml")
   assert.match(config, /\[functions\.mtalk-sales-weekly-cron\]\nverify_jwt = false/)
   const ownership = JSON.parse(await read("knowledge/supabase-ownership.json"))
   assert.ok(ownership.ownedFunctions.includes("mtalk-sales-weekly-cron"))
+})
+
+test("週報ページ: 週の指定は終わった週の月曜だけ、URLにはルームと週だけ", () => {
+  assert.equal(resolveSalesWeekRange("", MONDAY_8AM)?.weekStart, "2026-12-07")
+  assert.equal(resolveSalesWeekRange(undefined, MONDAY_8AM)?.weekStart, "2026-12-07")
+  const older = resolveSalesWeekRange("2026-11-30", MONDAY_8AM)
+  assert.deepEqual(older, previousSalesWeek(new Date("2026-12-06T23:00:00Z")))
+  // 月曜以外・形の違う値・まだ終わっていない週は受け付けない
+  for (const bad of ["2026-12-08", "2026-12-14", "2026-12-21", "2026-13-01", "20261207", "2026-12-07T00:00", "x"]) {
+    assert.equal(resolveSalesWeekRange(bad, MONDAY_8AM), null, bad)
+  }
+  const url = salesWeeklyPageUrl(52, "2026-12-07")
+  assert.equal(url, `${SALES_WEEKLY_PAGE_BASE}?from=chat&group_id=52&week_start=2026-12-07`)
+  assert.doesNotMatch(url, /token|lt=|key/)
+})
+
+test("週報カード: ページURLがあればボタンを付け、なければ今までどおり", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const summary = summarizeSalesWeek(r, [
+    { key: "a", name: "A店", sales: new Map(days("2026-11-30", 14, 100_000)), budgets: new Map(days("2026-11-30", 14, 90_000)) },
+  ])
+  const plain = buildSalesWeeklyCard(summary, MONDAY_8AM)
+  assert.equal(plain.cards[0].action, undefined)
+  const linked = buildSalesWeeklyCard(summary, MONDAY_8AM, { pageUrl: salesWeeklyPageUrl(52, r.weekStart) })
+  assert.equal(linked.cards[0].action?.url, salesWeeklyPageUrl(52, r.weekStart))
+  assert.equal(linked.cards[0].action?.style, "primary")
+  assert.deepEqual(linked.cards[0].sections, plain.cards[0].sections)
+  assert.equal(linked.text, plain.text)
+})
+
+test("週報ページのデータ: 合計はカードと同じ値、日別は全店合計と前週の同じ曜日", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const budget = new Map(days("2026-11-30", 32, 100_000))
+  const inputs = [
+    { key: "a", name: "A店", sales: new Map([...days("2026-11-30", 7, 100_000), ...days("2026-12-07", 7, 80_000)]), budgets: budget },
+    { key: "b", name: "B店", sales: new Map(days("2026-12-07", 3, 50_000)), budgets: new Map() },
+    { key: "c", name: "C店", sales: new Map(), budgets: new Map() },
+  ]
+  const summary = summarizeSalesWeek(r, inputs)
+  const page = buildSalesWeeklyPageData(summary, inputs)
+  assert.deepEqual(page.week, { start: "2026-12-07", end: "2026-12-13", prev_start: "2026-11-30", prev_end: "2026-12-06", month_start: "2026-12-01" })
+  assert.equal(page.totals.sales, summary.totalSales)
+  assert.equal(page.totals.budgeted_sales, summary.budgetedSales)
+  assert.equal(page.totals.comparable_store_count, summary.comparableStoreCount)
+  assert.equal(page.days.length, 7)
+  assert.deepEqual(page.days[0], { date: "2026-12-07", sales: 130_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 2 })
+  assert.deepEqual(page.days[6], { date: "2026-12-13", sales: 80_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 1 })
+  const b = page.stores.find((s) => s.key === "b")!
+  assert.equal(b.daily[4].sales, null)
+  assert.equal(b.daily[0].prev_sales, null)
+  assert.deepEqual(page.gaps.no_data, ["C店"])
+})
+
+test("週報ページ: admin-api はチャットのログインと週報ルームを確かめ、ページは鍵をURLに入れない", async () => {
+  const api = await read("supabase/functions/admin-api/index.ts")
+  const route = api.slice(api.indexOf("async function handleChatSalesWeekly("), api.indexOf("async function handleChatSchedule("))
+  assert.match(route, /authenticateChatMember\(req, supabase[^,]*, groupId, "view"\)/)
+  assert.match(route, /findSalesWeeklyRoom\(supabase, groupId\)/)
+  assert.match(route, /resolveSalesWeekRange\(/)
+  assert.ok(api.indexOf('path === "/chat-sales-weekly"') > 0)
+  const page = await read("public/mtalk_sales_weekly.html")
+  assert.match(page, /Content-Security-Policy/)
+  assert.match(page, /name="referrer" content="no-referrer"/)
+  assert.match(page, /\/chat-sales-weekly\?/)
+  assert.match(page, /sb\.auth\.getSession\(\)/)
+  assert.doesNotMatch(page, /searchParams\.get\(['"](token|lt|key)['"]\)/)
+  assert.doesNotMatch(page, /\.from\(['"]/)
+  const data = await read("supabase/functions/_shared/mtalk_sales_weekly_data.ts")
+  assert.match(data, /SALES_WEEKLY_BOT_ID/)
 })

@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://hocbnifuactbvmyjraxy.supabase.co; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+  <title>全店舗売上 週報</title>
+  <link rel="icon" type="image/svg+xml" href="icons/chat-logo-v3.svg">
+  <!--
+    全店舗売上 週報ページ（M-talk「全店舗売上 週報」ルームのカードから開く）。
+    - データは admin-api GET /chat-sales-weekly（チャットJWT＋週報Botのいるルームのメンバーだけ）。業務テーブルへ直接は触れない。
+    - URL に鍵は入れない。M-talk と同じログイン（同じオリジンの Supabase セッション）を使う。
+    - 0円・データ欠けの店は並べるだけで、原因は推測しない。
+  -->
+  <style>
+    :root {
+      --bg: #0d0f14;
+      --bg2: #12151c;
+      --card: #181c25;
+      --card2: #1f2430;
+      --line: rgba(255,255,255,.08);
+      --text: #f3f4f7;
+      --muted: #9aa1b2;
+      --faint: #6b7285;
+      --accent: #5b9dff;
+      --accent-soft: rgba(91,157,255,.16);
+      --good: #34d399;
+      --good-soft: rgba(52,211,153,.15);
+      --bad: #ff6b6b;
+      --bad-soft: rgba(255,107,107,.15);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251,191,36,.14);
+      --radius: 16px;
+      color-scheme: dark;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      font-size: 14px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+      padding-bottom: calc(40px + env(safe-area-inset-bottom));
+    }
+    .num { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+
+    /* ヘッダー */
+    .top {
+      position: sticky; top: 0; z-index: 20;
+      background: linear-gradient(180deg, rgba(13,15,20,.96), rgba(13,15,20,.88));
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+      padding-top: env(safe-area-inset-top);
+    }
+    .top-inner { display: flex; align-items: center; gap: 12px; padding: 10px 16px; max-width: 980px; margin: 0 auto; }
+    .back { color: var(--accent); text-decoration: none; font-size: 15px; white-space: nowrap; }
+    .title-block { min-width: 0; flex: 1; }
+    .eyebrow { font-size: 11px; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
+    .title { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn {
+      border: 1px solid var(--line); background: var(--card); color: var(--text);
+      border-radius: 10px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+    }
+    .icon-btn:disabled { opacity: .4; cursor: default; }
+
+    /* 週の切り替え */
+    .weekbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 6px; }
+    .week-label { text-align: center; flex: 1; }
+    .week-label .range { font-size: 18px; font-weight: 800; }
+    .week-label .meta { font-size: 12px; color: var(--muted); }
+    .week-select {
+      appearance: none; -webkit-appearance: none; background: var(--card); color: var(--text);
+      border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 13px; margin-top: 4px;
+    }
+
+    .note { border-radius: 12px; padding: 12px 14px; margin: 14px 0; font-size: 13px; }
+    .note.error { background: var(--bad-soft); color: #ffd1d1; }
+    .note.login { background: var(--accent-soft); }
+    .note a { color: var(--accent); }
+
+    /* KPI */
+    .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    @media (min-width: 760px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .kpi {
+      background: linear-gradient(160deg, var(--card2), var(--card)); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 14px; position: relative; overflow: hidden;
+      animation: rise .5s ease both;
+    }
+    .kpi:nth-child(2) { animation-delay: .05s; } .kpi:nth-child(3) { animation-delay: .1s; } .kpi:nth-child(4) { animation-delay: .15s; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .value { font-size: 22px; font-weight: 800; margin-top: 2px; letter-spacing: -.01em; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .kpi .bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); margin-top: 10px; overflow: hidden; }
+    .kpi .bar > i { display: block; height: 100%; border-radius: 99px; width: 0; transition: width .9s cubic-bezier(.2,.8,.2,1); }
+    .up { color: var(--good); } .down { color: var(--bad); } .flat { color: var(--muted); }
+
+    /* セクション */
+    .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
+    .section h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .section .hint { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+    .seg { display: inline-flex; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+    .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+    .seg button.active { background: var(--card2); color: var(--text); font-weight: 700; }
+    .chart-box { position: relative; height: 240px; }
+    .chart-box.tall { height: 0; }
+
+    .two { display: grid; gap: 14px; grid-template-columns: 1fr; }
+    @media (min-width: 760px) { .two { grid-template-columns: 1fr 1fr; } }
+    .two .section { margin-top: 0; }
+    .rank { list-style: none; margin: 0; padding: 0; }
+    .rank li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+    .rank li:first-child { border-top: 0; }
+    .rank .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+    .pill.good { background: var(--good-soft); color: var(--good); }
+    .pill.bad { background: var(--bad-soft); color: var(--bad); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .pill.muted { background: rgba(255,255,255,.06); color: var(--muted); }
+    .empty { color: var(--faint); font-size: 13px; padding: 6px 0; }
+
+    /* 店舗一覧 */
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 100%; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      border: 1px solid var(--line); background: var(--bg2); color: var(--muted); font-size: 12px;
+      padding: 5px 11px; border-radius: 99px; white-space: nowrap; cursor: pointer;
+    }
+    .chip.active { background: var(--accent-soft); color: var(--text); border-color: rgba(91,157,255,.45); }
+    .chip .count { opacity: .7; margin-left: 3px; }
+    .search, .sort {
+      background: var(--bg2); border: 1px solid var(--line); color: var(--text); border-radius: 10px;
+      padding: 7px 10px; font-size: 13px;
+    }
+    .search { flex: 1; min-width: 140px; }
+    .store { border-top: 1px solid var(--line); }
+    .store:first-child { border-top: 0; }
+    .store-head { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 11px 2px; cursor: pointer; align-items: center; }
+    .store-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .store-sales { font-weight: 800; text-align: right; }
+    .store-meta { display: flex; gap: 6px; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; }
+    .ratio-track { grid-column: 1 / -1; height: 5px; border-radius: 99px; background: rgba(255,255,255,.07); position: relative; overflow: hidden; }
+    .ratio-track > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; width: 0; transition: width .8s cubic-bezier(.2,.8,.2,1); }
+    .ratio-track > b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255,255,255,.35); left: calc(100% / 1.3); }
+    .chev { color: var(--faint); transition: transform .2s; display: inline-block; }
+    .store.open .chev { transform: rotate(90deg); }
+    .store-body { display: none; padding: 0 2px 14px; }
+    .store.open .store-body { display: block; animation: rise .3s ease both; }
+    .mini { position: relative; height: 170px; }
+    table.daily { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    table.daily th, table.daily td { padding: 5px 4px; text-align: right; border-top: 1px solid var(--line); }
+    table.daily th:first-child, table.daily td:first-child { text-align: left; }
+    table.daily th { color: var(--muted); font-weight: 600; }
+    .store-facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-top: 10px; }
+    .fact { background: var(--bg2); border-radius: 10px; padding: 8px 10px; }
+    .fact .l { font-size: 11px; color: var(--muted); }
+    .fact .v { font-weight: 700; }
+
+    .gaps p { margin: 6px 0; font-size: 13px; }
+    .foot { color: var(--faint); font-size: 12px; margin-top: 16px; text-align: center; }
+
+    /* 読み込み中 */
+    .skeleton { background: linear-gradient(90deg, var(--card) 0%, var(--card2) 50%, var(--card) 100%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 12px; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="back" id="backLink" href="./chat.html">‹ M-talk</a>
+      <div class="title-block">
+        <div class="eyebrow">全店舗売上</div>
+        <div class="title">週次ふりかえり</div>
+      </div>
+      <button class="icon-btn" id="reloadBtn" type="button" aria-label="読み込み直す">↻</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="weekbar">
+      <button class="icon-btn" id="prevWeek" type="button" aria-label="前の週">‹ 前週</button>
+      <div class="week-label">
+        <div class="range num" id="weekRange">読み込み中…</div>
+        <select class="week-select" id="weekSelect" aria-label="週を選ぶ"></select>
+      </div>
+      <button class="icon-btn" id="nextWeek" type="button" aria-label="次の週">次週 ›</button>
+    </div>
+
+    <p class="note login hidden" id="loginNote">M-talk にログインしてから開いてください。<a href="./chat.html">M-talk を開く</a></p>
+    <p class="note error hidden" id="errorNote"></p>
+
+    <div id="loading">
+      <div class="kpis">
+        <div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:96px"></div>
+        <div class="skeleton" style="height:96px"></div><div class="skeleton" style="height:96px"></div>
+      </div>
+      <div class="skeleton" style="height:280px;margin-top:14px"></div>
+    </div>
+
+    <div id="content" class="hidden">
+      <div class="kpis" id="kpis"></div>
+
+      <section class="section">
+        <h2>日別の動き
+          <span class="seg" id="dailyMode">
+            <button type="button" data-mode="yen" class="active">金額</button>
+            <button type="button" data-mode="ratio">予算比</button>
+          </span>
+        </h2>
+        <p class="hint" id="dailyHint">棒が先週の売上、線が予算、点線が前週の同じ曜日です。</p>
+        <div class="chart-box"><canvas id="dailyChart" aria-label="日別の売上と予算"></canvas></div>
+      </section>
+
+      <div class="two" style="margin-top:14px">
+        <section class="section">
+          <h2>予算に届かなかった店</h2>
+          <p class="hint">予算比の低い順。タップで店舗の詳細へ。</p>
+          <ul class="rank" id="behindList"></ul>
+        </section>
+        <section class="section">
+          <h2>前週より伸びた店</h2>
+          <p class="hint">前週比の高い順（両週ともデータのある店）。</p>
+          <ul class="rank" id="grewList"></ul>
+        </section>
+      </div>
+
+      <section class="section">
+        <h2>店舗ごとの予算比
+          <span class="seg" id="ratioMode">
+            <button type="button" data-mode="budget" class="active">予算比</button>
+            <button type="button" data-mode="prev">前週比</button>
+          </span>
+        </h2>
+        <p class="hint" id="ratioHint">100% の線が予算どおり。予算のない店・データのない店は出していません。</p>
+        <div class="chart-box tall" id="ratioBox"><canvas id="ratioChart" aria-label="店舗ごとの予算比"></canvas></div>
+      </section>
+
+      <section class="section" id="storesSection">
+        <h2>店舗別</h2>
+        <div class="toolbar">
+          <div class="chips" id="filterChips"></div>
+          <input class="search" id="searchBox" type="search" placeholder="店名で探す" autocomplete="off">
+          <select class="sort" id="sortSelect" aria-label="並べ替え">
+            <option value="sales">売上の多い順</option>
+            <option value="ratio_asc">予算比の低い順</option>
+            <option value="ratio_desc">予算比の高い順</option>
+            <option value="change_desc">前週比の高い順</option>
+            <option value="change_asc">前週比の低い順</option>
+            <option value="sheet">いつもの並び</option>
+          </select>
+        </div>
+        <div id="storeList"></div>
+      </section>
+
+      <section class="section">
+        <h2>月初から</h2>
+        <p class="hint" id="monthLine"></p>
+        <div class="kpi" style="animation:none;margin-top:4px">
+          <div class="label" id="monthLabel"></div>
+          <div class="value num" id="monthValue"></div>
+          <div class="bar"><i id="monthBar"></i></div>
+          <div class="sub" id="monthSub"></div>
+        </div>
+      </section>
+
+      <section class="section gaps">
+        <h2>データについて</h2>
+        <div id="gapsBody"></div>
+        <p class="hint" style="margin-top:10px">金額は税込の総売上（日別修正 → ジャーナル → レシートの採用値）、予算は月間予算の日割りです。0円・データ欠けの原因はここでは判断していません。</p>
+      </section>
+
+      <p class="foot" id="footNote"></p>
+    </div>
+  </main>
+
+  <script src="vendor/supabase/supabase-2.110.9.min.js"></script>
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="pages-config.js"></script>
+  <script>
+    'use strict';
+    const CONFIG = window.LINE_REPORT_PAGES || {};
+    const SUPABASE_URL = CONFIG.PROJECT_URL || 'https://hocbnifuactbvmyjraxy.supabase.co';
+    const SUPABASE_ANON_KEY = CONFIG.RECEIPT_ADMIN_ANON_KEY || '';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true }
+    });
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const groupId = Number(params.get('group_id') || params.get('group') || '');
+    const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+    const COLORS = {
+      accent: '#5b9dff', good: '#34d399', bad: '#ff6b6b', warn: '#fbbf24',
+      muted: '#9aa1b2', faint: 'rgba(154,161,178,.55)', grid: 'rgba(255,255,255,.06)'
+    };
+
+    let weekStart = /^\d{4}-\d{2}-\d{2}$/.test(params.get('week_start') || '') ? params.get('week_start') : '';
+    let data = null;
+    let latestWeekStart = '';
+    let filter = 'all';
+    let sortKey = 'sales';
+    let query = '';
+    let dailyMode = 'yen';
+    let ratioMode = 'budget';
+    const openStores = new Set();
+    const charts = {};
+
+    $('backLink').href = './chat.html' + (Number.isSafeInteger(groupId) && groupId > 0 ? ('?group=' + encodeURIComponent(String(groupId))) : '');
+
+    // ---------- 書式 ----------
+    function escapeHtml(text) {
+      return String(text ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[ch]));
+    }
+    function yen(n) { return (n < 0 ? '-' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP'); }
+    function signedYen(n) { return (n > 0 ? '+' : n < 0 ? '-' : '±') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP'); }
+    function man(n) {
+      const v = Math.round(n / 10000);
+      return (Math.abs(v) >= 1 ? v.toLocaleString('ja-JP') : (n / 10000).toFixed(1)) + '万';
+    }
+    function ratio(num, den) { return den > 0 ? num / den : null; }
+    function pctText(r) { return r == null ? '—' : Math.round(r * 100) + '%'; }
+    function changeText(r) {
+      if (r == null) return '—';
+      const v = Math.round((r - 1) * 100);
+      return (v > 0 ? '+' : v < 0 ? '' : '±') + v + '%';
+    }
+    function md(iso) { return Number(iso.slice(5, 7)) + '/' + Number(iso.slice(8, 10)); }
+    function wd(iso) { return WEEKDAYS[new Date(iso + 'T00:00:00Z').getUTCDay()]; }
+    function mdw(iso) { return md(iso) + '(' + wd(iso) + ')'; }
+    function addDays(iso, n) {
+      const t = Date.parse(iso + 'T00:00:00Z');
+      return Number.isFinite(t) ? new Date(t + n * 86400000).toISOString().slice(0, 10) : '';
+    }
+    function trendClass(r) { return r == null ? 'flat' : r > 1.0005 ? 'up' : r < 0.9995 ? 'down' : 'flat'; }
+    function ratioColor(r) { return r == null ? COLORS.faint : r >= 1 ? COLORS.good : r >= 0.9 ? COLORS.warn : COLORS.bad; }
+
+    function storeBudgetRatio(s) { return s.data_days > 0 && s.week_budget ? s.week_sales / s.week_budget : null; }
+    function storeChange(s) { return s.data_days > 0 && s.prev_week_has_data && s.prev_week_sales > 0 ? s.week_sales / s.prev_week_sales : null; }
+    function storeMonthRatio(s) { return s.month_budget ? s.month_sales / s.month_budget : null; }
+    function storeHasGap(s) { return s.data_days === 0 || s.week_sales === 0 || s.missing_budget_days > 0; }
+
+    // 数字を少しずつ増やして見せる
+    function countUp(el, target, format) {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || !Number.isFinite(target)) { el.textContent = format(target); return; }
+      const start = performance.now();
+      const dur = 700;
+      function step(now) {
+        const t = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = format(target * eased);
+        if (t < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    // ---------- 読み込み ----------
+    function apiUrl(path) {
+      return CONFIG.adminApiUrl ? CONFIG.adminApiUrl(path) : (SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/admin-api' + path);
+    }
+    function showError(message) {
+      $('errorNote').textContent = message;
+      $('errorNote').classList.remove('hidden');
+      $('loading').classList.add('hidden');
+      $('content').classList.add('hidden');
+    }
+    async function load() {
+      $('errorNote').classList.add('hidden');
+      $('loading').classList.remove('hidden');
+      $('content').classList.add('hidden');
+      if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+        showError('ルームが指定されていません。M-talk の「全店舗売上 週報」ルームのカードから開いてください。');
+        return;
+      }
+      const { data: sessionData } = await sb.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) {
+        $('loginNote').classList.remove('hidden');
+        $('loading').classList.add('hidden');
+        $('weekRange').textContent = '';
+        return;
+      }
+      const qs = 'group_id=' + encodeURIComponent(String(groupId)) + (weekStart ? '&week_start=' + encodeURIComponent(weekStart) : '');
+      try {
+        const response = await fetch(apiUrl('/chat-sales-weekly?' + qs), {
+          headers: { Authorization: 'Bearer ' + token, apikey: SUPABASE_ANON_KEY }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const msg = typeof result.error === 'string' && result.error ? result.error : ('読み込みに失敗しました（HTTP ' + response.status + '）');
+          throw new Error(response.status === 401 ? 'ログインの有効期限が切れました。M-talk を開き直してから、もう一度開いてください。' : msg);
+        }
+        data = result;
+        latestWeekStart = result.latest_week_start || latestWeekStart;
+        weekStart = result.week.start;
+        const next = new URL(location.href);
+        next.searchParams.set('week_start', weekStart);
+        history.replaceState(null, '', next.pathname + next.search);
+        render();
+      } catch (error) {
+        showError(error.message || '読み込みに失敗しました。');
+      }
+    }
+
+    // ---------- 表示 ----------
+    function render() {
+      $('loading').classList.add('hidden');
+      $('content').classList.remove('hidden');
+      renderWeekNav();
+      renderKpis();
+      renderDailyChart();
+      renderHighlights();
+      renderRatioChart();
+      renderStores();
+      renderMonth();
+      renderGaps();
+      const generated = new Date(data.generated_at);
+      $('footNote').textContent = (data.room?.name ? data.room.name + ' · ' : '') + generated.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 時点の値';
+    }
+
+    function renderWeekNav() {
+      $('weekRange').textContent = mdw(data.week.start) + ' 〜 ' + mdw(data.week.end);
+      $('nextWeek').disabled = !latestWeekStart || data.week.start >= latestWeekStart;
+      const select = $('weekSelect');
+      const options = [];
+      const latest = latestWeekStart || data.week.start;
+      for (let i = 0; i < 26; i++) {
+        const start = addDays(latest, -7 * i);
+        options.push('<option value="' + start + '"' + (start === data.week.start ? ' selected' : '') + '>' +
+          (i === 0 ? '先週 ' : i === 1 ? '2週前 ' : '') + md(start) + '〜' + md(addDays(start, 6)) + '</option>');
+      }
+      if (!options.some((o) => o.includes('value="' + data.week.start + '"'))) {
+        options.push('<option value="' + data.week.start + '" selected>' + md(data.week.start) + '〜' + md(data.week.end) + '</option>');
+      }
+      select.innerHTML = options.join('');
+    }
+
+    function renderKpis() {
+      const t = data.totals;
+      const reporting = data.stores.filter((s) => s.data_days > 0).length;
+      const budgetR = ratio(t.budgeted_sales, t.budgeted_budget);
+      const changeR = ratio(t.comparable_sales, t.comparable_prev_sales);
+      const monthR = ratio(t.month_budgeted_sales, t.month_budget);
+      const items = [
+        { label: '売上合計', value: t.sales, fmt: yen, sub: reporting + '/' + t.store_count + '店のデータ' },
+        {
+          label: '予算比', value: budgetR == null ? null : budgetR * 100, fmt: (v) => v == null ? '—' : Math.round(v) + '%',
+          sub: budgetR == null ? '予算が登録されていません' : signedYen(t.budgeted_sales - t.budgeted_budget) + (t.budgeted_store_count < reporting ? '（予算のある' + t.budgeted_store_count + '店）' : ''),
+          bar: budgetR, cls: budgetR == null ? '' : budgetR >= 1 ? 'up' : 'down'
+        },
+        {
+          label: '前週比', value: changeR == null ? null : (changeR - 1) * 100,
+          fmt: (v) => v == null ? '—' : (Math.round(v) > 0 ? '+' : Math.round(v) < 0 ? '' : '±') + Math.round(v) + '%',
+          sub: changeR == null ? '前週のデータがありません' : signedYen(t.comparable_sales - t.comparable_prev_sales) + (t.comparable_store_count < reporting ? '（両週ともデータのある' + t.comparable_store_count + '店）' : ''),
+          cls: trendClass(changeR), arrow: changeR == null ? '' : changeR >= 1 ? '▲ ' : '▼ '
+        },
+        {
+          label: '月初からの予算比', value: monthR == null ? null : monthR * 100, fmt: (v) => v == null ? '—' : Math.round(v) + '%',
+          sub: md(data.week.month_start) + '〜' + md(data.week.end) + ' ' + man(t.month_budgeted_sales) + ' / ' + man(t.month_budget),
+          bar: monthR, cls: monthR == null ? '' : monthR >= 1 ? 'up' : 'down'
+        },
+      ];
+      $('kpis').innerHTML = items.map((item, i) =>
+        '<div class="kpi"><div class="label">' + escapeHtml(item.label) + '</div>' +
+        '<div class="value num ' + (item.cls || '') + '" data-kpi="' + i + '"></div>' +
+        '<div class="sub num">' + escapeHtml(item.sub) + '</div>' +
+        (item.bar !== undefined ? '<div class="bar"><i data-bar="' + i + '"></i></div>' : '') + '</div>'
+      ).join('');
+      items.forEach((item, i) => {
+        const el = document.querySelector('[data-kpi="' + i + '"]');
+        if (item.value == null) { el.textContent = '—'; return; }
+        countUp(el, item.value, (v) => (item.arrow || '') + item.fmt(v));
+        const bar = document.querySelector('[data-bar="' + i + '"]');
+        if (bar && item.bar != null) {
+          bar.style.background = ratioColor(item.bar);
+          requestAnimationFrame(() => { bar.style.width = Math.min(100, item.bar * 100) + '%'; });
+        }
+      });
+    }
+
+    function baseChartOptions() {
+      return {
+        responsive: true, maintainAspectRatio: false,
+        animation: { duration: 700, easing: 'easeOutCubic' },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { color: COLORS.muted, boxWidth: 12, boxHeight: 12, font: { size: 11 } } },
+          tooltip: { backgroundColor: '#0b0d12', borderColor: 'rgba(255,255,255,.12)', borderWidth: 1, padding: 10, titleColor: '#fff', bodyColor: '#e5e7eb' }
+        },
+        scales: {
+          x: { ticks: { color: COLORS.muted, font: { size: 11 } }, grid: { display: false } },
+          y: { ticks: { color: COLORS.muted, font: { size: 11 } }, grid: { color: COLORS.grid } }
+        }
+      };
+    }
+    function destroyChart(key) { if (charts[key]) { charts[key].destroy(); delete charts[key]; } }
+
+    function renderDailyChart() {
+      destroyChart('daily');
+      const days = data.days;
+      const labels = days.map((d) => mdw(d.date));
+      const opts = baseChartOptions();
+      let datasets;
+      if (dailyMode === 'yen') {
+        $('dailyHint').textContent = '棒が売上、線が予算、点線が前週の同じ曜日です（データのある店の合計）。';
+        datasets = [
+          { type: 'bar', label: '売上', data: days.map((d) => d.sales), backgroundColor: days.map((d) => d.sales != null && d.budget ? (d.sales >= d.budget ? 'rgba(52,211,153,.75)' : 'rgba(91,157,255,.75)') : 'rgba(91,157,255,.75)'), borderRadius: 6, order: 2 },
+          { type: 'line', label: '予算', data: days.map((d) => d.budget), borderColor: COLORS.warn, backgroundColor: COLORS.warn, pointRadius: 3, tension: .3, order: 1 },
+          { type: 'line', label: '前週', data: days.map((d) => d.prev_sales), borderColor: COLORS.muted, borderDash: [5, 4], pointRadius: 0, tension: .3, order: 0 }
+        ];
+        opts.scales.y.ticks.callback = (v) => man(v);
+        opts.plugins.tooltip.callbacks = {
+          label: (ctx) => ctx.dataset.label + ': ' + (ctx.raw == null ? 'データなし' : yen(ctx.raw)),
+          afterBody: (items) => {
+            const d = days[items[0].dataIndex];
+            return d ? ['データのある店: ' + d.stores_with_data + '店'] : [];
+          }
+        };
+      } else {
+        $('dailyHint').textContent = '日ごとの予算比です。100% が予算どおり（予算のある日だけ）。';
+        const values = days.map((d) => d.sales != null && d.budget ? Math.round(d.sales / d.budget * 1000) / 10 : null);
+        datasets = [
+          { type: 'bar', label: '予算比', data: values, backgroundColor: values.map((v) => v == null ? COLORS.faint : ratioColor(v / 100)), borderRadius: 6 },
+          { type: 'line', label: '100%', data: days.map(() => 100), borderColor: 'rgba(255,255,255,.35)', borderDash: [4, 4], pointRadius: 0 }
+        ];
+        opts.scales.y.ticks.callback = (v) => v + '%';
+        opts.scales.y.suggestedMin = 0;
+        opts.plugins.tooltip.callbacks = { label: (ctx) => ctx.dataset.label + ': ' + (ctx.raw == null ? '—' : ctx.raw + '%') };
+      }
+      charts.daily = new Chart($('dailyChart'), { type: 'bar', data: { labels, datasets }, options: opts });
+    }
+
+    function rankRow(s, pillClass, pillText, extra) {
+      return '<li data-store="' + escapeHtml(s.key) + '"><span class="name">' + escapeHtml(s.name) + '</span>' +
+        '<span class="num" style="color:var(--muted);font-size:12px">' + escapeHtml(extra) + '</span>' +
+        '<span class="pill ' + pillClass + ' num">' + escapeHtml(pillText) + '</span></li>';
+    }
+    function renderHighlights() {
+      const behind = data.stores.filter((s) => { const r = storeBudgetRatio(s); return r != null && r < 1; })
+        .sort((a, b) => storeBudgetRatio(a) - storeBudgetRatio(b)).slice(0, 5);
+      $('behindList').innerHTML = behind.length
+        ? behind.map((s) => rankRow(s, storeBudgetRatio(s) >= 0.9 ? 'warn' : 'bad', pctText(storeBudgetRatio(s)), signedYen(s.week_sales - s.week_budget))).join('')
+        : '<li class="empty">予算に届かなかった店はありません。</li>';
+      const grew = data.stores.filter((s) => { const r = storeChange(s); return r != null && r > 1; })
+        .sort((a, b) => storeChange(b) - storeChange(a)).slice(0, 5);
+      $('grewList').innerHTML = grew.length
+        ? grew.map((s) => rankRow(s, 'good', changeText(storeChange(s)), signedYen(s.week_sales - s.prev_week_sales))).join('')
+        : '<li class="empty">前週より伸びた店はありません。</li>';
+    }
+
+    function renderRatioChart() {
+      destroyChart('ratio');
+      const getter = ratioMode === 'budget' ? storeBudgetRatio : storeChange;
+      const rows = data.stores.map((s) => ({ s, r: getter(s) })).filter((x) => x.r != null).sort((a, b) => b.r - a.r);
+      $('ratioHint').textContent = ratioMode === 'budget'
+        ? '100% の線が予算どおり。予算のない店・データのない店は出していません。タップで店舗の詳細へ。'
+        : '0% の線が前週と同じ。両週ともデータのある店だけです。タップで店舗の詳細へ。';
+      $('ratioBox').style.height = Math.max(120, rows.length * 28 + 40) + 'px';
+      const values = rows.map((x) => ratioMode === 'budget' ? Math.round(x.r * 1000) / 10 : Math.round((x.r - 1) * 1000) / 10);
+      const opts = baseChartOptions();
+      opts.indexAxis = 'y';
+      opts.interaction = { mode: 'nearest', axis: 'y', intersect: false };
+      opts.plugins.legend = { display: false };
+      opts.scales.x.grid = { color: COLORS.grid };
+      opts.scales.y.grid = { display: false };
+      opts.scales.x.ticks.callback = (v) => (ratioMode === 'prev' && v > 0 ? '+' : '') + v + '%';
+      opts.plugins.tooltip.callbacks = {
+        label: (ctx) => {
+          const s = rows[ctx.dataIndex].s;
+          return ratioMode === 'budget'
+            ? '予算比 ' + ctx.raw + '%（' + yen(s.week_sales) + ' / ' + yen(s.week_budget) + '）'
+            : '前週比 ' + (ctx.raw > 0 ? '+' : '') + ctx.raw + '%（' + signedYen(s.week_sales - s.prev_week_sales) + '）';
+        }
+      };
+      opts.onClick = (_evt, elements) => { if (elements.length) openStore(rows[elements[0].index].s.key); };
+      const refLine = ratioMode === 'budget' ? 100 : 0;
+      charts.ratio = new Chart($('ratioChart'), {
+        type: 'bar',
+        data: {
+          labels: rows.map((x) => x.s.name),
+          datasets: [{
+            data: values,
+            backgroundColor: rows.map((x) => ratioMode === 'budget' ? ratioColor(x.r) : (x.r >= 1 ? COLORS.good : COLORS.bad)),
+            borderRadius: 5, barThickness: 16
+          }]
+        },
+        options: opts,
+        plugins: [{
+          id: 'refLine',
+          afterDatasetsDraw(chart) {
+            const x = chart.scales.x.getPixelForValue(refLine);
+            const { top, bottom } = chart.chartArea;
+            const c = chart.ctx;
+            c.save(); c.strokeStyle = 'rgba(255,255,255,.45)'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke(); c.restore();
+          }
+        }]
+      });
+    }
+
+    const FILTERS = [
+      { key: 'all', label: '全店', test: () => true },
+      { key: 'behind', label: '予算未達', test: (s) => { const r = storeBudgetRatio(s); return r != null && r < 1; } },
+      { key: 'ahead', label: '予算達成', test: (s) => { const r = storeBudgetRatio(s); return r != null && r >= 1; } },
+      { key: 'grew', label: '前週より伸びた', test: (s) => { const r = storeChange(s); return r != null && r > 1; } },
+      { key: 'fell', label: '前週より落ちた', test: (s) => { const r = storeChange(s); return r != null && r < 1; } },
+      { key: 'gap', label: '0円・データ欠け', test: storeHasGap },
+    ];
+    function sortStores(list) {
+      const byNull = (a, b, get, dir) => {
+        const x = get(a), y = get(b);
+        if (x == null && y == null) return 0;
+        if (x == null) return 1;
+        if (y == null) return -1;
+        return dir * (x - y);
+      };
+      const copy = list.slice();
+      if (sortKey === 'sales') copy.sort((a, b) => b.week_sales - a.week_sales);
+      else if (sortKey === 'ratio_asc') copy.sort((a, b) => byNull(a, b, storeBudgetRatio, 1));
+      else if (sortKey === 'ratio_desc') copy.sort((a, b) => byNull(a, b, storeBudgetRatio, -1));
+      else if (sortKey === 'change_desc') copy.sort((a, b) => byNull(a, b, storeChange, -1));
+      else if (sortKey === 'change_asc') copy.sort((a, b) => byNull(a, b, storeChange, 1));
+      return copy;
+    }
+    function renderStores() {
+      $('filterChips').innerHTML = FILTERS.map((f) => {
+        const count = data.stores.filter(f.test).length;
+        return '<button type="button" class="chip' + (f.key === filter ? ' active' : '') + '" data-filter="' + f.key + '">' +
+          escapeHtml(f.label) + '<span class="count num">' + count + '</span></button>';
+      }).join('');
+      const active = FILTERS.find((f) => f.key === filter) || FILTERS[0];
+      const q = query.trim().toLowerCase();
+      const list = sortStores(data.stores.filter((s) => active.test(s) && (!q || s.name.toLowerCase().includes(q))));
+      Object.keys(charts).filter((k) => k.startsWith('mini:')).forEach(destroyChart);
+      if (!list.length) { $('storeList').innerHTML = '<p class="empty">条件に合う店はありません。</p>'; return; }
+      $('storeList').innerHTML = list.map(storeHtml).join('');
+      requestAnimationFrame(() => {
+        document.querySelectorAll('[data-ratio-fill]').forEach((el) => { el.style.width = el.getAttribute('data-ratio-fill') + '%'; });
+      });
+      list.forEach((s) => { if (openStores.has(s.key)) renderMini(s); });
+    }
+    function storeHtml(s) {
+      const br = storeBudgetRatio(s);
+      const ch = storeChange(s);
+      const pills = [];
+      if (s.data_days === 0) pills.push('<span class="pill muted">データなし</span>');
+      else {
+        if (br != null) pills.push('<span class="pill ' + (br >= 1 ? 'good' : br >= 0.9 ? 'warn' : 'bad') + ' num">予算比 ' + pctText(br) + '</span>');
+        else pills.push('<span class="pill muted">予算なし</span>');
+        if (ch != null) pills.push('<span class="pill ' + (ch >= 1 ? 'good' : 'bad') + ' num">前週比 ' + changeText(ch) + '</span>');
+        if (s.week_sales === 0) pills.push('<span class="pill warn">0円</span>');
+        if (s.missing_budget_days > 0 && s.week_sales > 0) pills.push('<span class="pill warn num">' + s.missing_budget_days + '日データなし</span>');
+      }
+      // バーの右端を 130% にし、100% の位置に目印を置く
+      const fill = br == null ? 0 : Math.min(100, br / 1.3 * 100);
+      return '<div class="store' + (openStores.has(s.key) ? ' open' : '') + '" id="store-' + escapeHtml(s.key) + '" data-key="' + escapeHtml(s.key) + '">' +
+        '<div class="store-head" data-toggle="' + escapeHtml(s.key) + '">' +
+          '<div class="store-name"><span class="chev">›</span> ' + escapeHtml(s.name) + '</div>' +
+          '<div class="store-sales num">' + (s.data_days === 0 ? '—' : yen(s.week_sales)) + '</div>' +
+          '<div class="store-meta">' + pills.join('') + '</div>' +
+          (br != null ? '<div class="ratio-track"><i data-ratio-fill="' + fill.toFixed(1) + '" style="background:' + ratioColor(br) + '"></i><b></b></div>' : '') +
+        '</div>' +
+        '<div class="store-body">' + storeBodyHtml(s) + '</div>' +
+      '</div>';
+    }
+    function storeBodyHtml(s) {
+      const mr = storeMonthRatio(s);
+      const facts = [
+        ['先週の予算', s.week_budget ? yen(s.week_budget) : '予算なし'],
+        ['前週の売上', s.prev_week_has_data ? yen(s.prev_week_sales) : 'データなし'],
+        ['月初からの売上', yen(s.month_sales) + (s.month_data_days ? '' : '（データなし）')],
+        ['月初からの予算比', mr == null ? '予算なし' : pctText(mr) + '（予算 ' + man(s.month_budget) + '）'],
+      ];
+      const rows = s.daily.map((d) => {
+        const r = d.sales != null && d.budget ? d.sales / d.budget : null;
+        return '<tr><td>' + mdw(d.date) + '</td><td class="num">' + (d.sales == null ? '<span style="color:var(--faint)">なし</span>' : yen(d.sales)) +
+          '</td><td class="num">' + (d.budget == null ? '—' : yen(d.budget)) + '</td><td class="num ' + (r == null ? '' : r >= 1 ? 'up' : 'down') + '">' + pctText(r) +
+          '</td><td class="num">' + (d.prev_sales == null ? '—' : yen(d.prev_sales)) + '</td></tr>';
+      }).join('');
+      return '<div class="mini"><canvas id="mini-' + escapeHtml(s.key) + '" aria-label="' + escapeHtml(s.name) + 'の日別"></canvas></div>' +
+        '<div class="store-facts">' + facts.map((f) => '<div class="fact"><div class="l">' + escapeHtml(f[0]) + '</div><div class="v num">' + escapeHtml(f[1]) + '</div></div>').join('') + '</div>' +
+        '<table class="daily"><thead><tr><th>日</th><th>売上</th><th>予算</th><th>予算比</th><th>前週</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+    function renderMini(s) {
+      const key = 'mini:' + s.key;
+      destroyChart(key);
+      const canvas = document.getElementById('mini-' + s.key);
+      if (!canvas) return;
+      const opts = baseChartOptions();
+      opts.plugins.legend.labels.font = { size: 10 };
+      opts.scales.y.ticks.callback = (v) => man(v);
+      opts.plugins.tooltip.callbacks = { label: (ctx) => ctx.dataset.label + ': ' + (ctx.raw == null ? 'データなし' : yen(ctx.raw)) };
+      charts[key] = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels: s.daily.map((d) => md(d.date) + wd(d.date)),
+          datasets: [
+            { type: 'bar', label: '売上', data: s.daily.map((d) => d.sales), backgroundColor: s.daily.map((d) => d.sales != null && d.budget ? (d.sales >= d.budget ? 'rgba(52,211,153,.8)' : 'rgba(91,157,255,.8)') : 'rgba(91,157,255,.8)'), borderRadius: 5, order: 2 },
+            { type: 'line', label: '予算', data: s.daily.map((d) => d.budget), borderColor: COLORS.warn, pointRadius: 2, tension: .3, order: 1 },
+            { type: 'line', label: '前週', data: s.daily.map((d) => d.prev_sales), borderColor: COLORS.muted, borderDash: [5, 4], pointRadius: 0, tension: .3, order: 0 }
+          ]
+        },
+        options: opts
+      });
+    }
+    function toggleStore(key) {
+      const el = document.getElementById('store-' + key);
+      if (!el) return;
+      if (openStores.has(key)) { openStores.delete(key); el.classList.remove('open'); destroyChart('mini:' + key); return; }
+      openStores.add(key);
+      el.classList.add('open');
+      const s = data.stores.find((x) => x.key === key);
+      if (s) renderMini(s);
+    }
+    function openStore(key) {
+      if (!document.getElementById('store-' + key)) {
+        filter = 'all'; query = ''; $('searchBox').value = '';
+        renderStores();
+      }
+      if (!openStores.has(key)) toggleStore(key);
+      const el = document.getElementById('store-' + key);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function renderMonth() {
+      const t = data.totals;
+      const period = md(data.week.month_start) + '〜' + md(data.week.end);
+      const r = ratio(t.month_budgeted_sales, t.month_budget);
+      $('monthLabel').textContent = period + 'の累計';
+      countUp($('monthValue'), t.month_sales, yen);
+      if (t.month_budget <= 0) {
+        $('monthLine').textContent = '予算は未登録です。';
+        $('monthSub').textContent = '';
+        $('monthBar').style.width = '0';
+        return;
+      }
+      $('monthLine').textContent = t.month_unbudgeted_data_store_count > 0
+        ? '予算比は、予算のある' + t.month_budgeted_store_count + '店（' + yen(t.month_budgeted_sales) + '）で計算しています。'
+        : '全店の累計で予算比を出しています。';
+      $('monthSub').textContent = '予算比 ' + pctText(r) + '（予算 ' + yen(t.month_budget) + '、' + signedYen(t.month_budgeted_sales - t.month_budget) + '）';
+      $('monthBar').style.background = ratioColor(r);
+      requestAnimationFrame(() => { $('monthBar').style.width = Math.min(100, (r || 0) * 100) + '%'; });
+    }
+
+    function renderGaps() {
+      const g = data.gaps;
+      const parts = [];
+      const empty = g.zero_sales.concat(g.no_data);
+      if (empty.length) parts.push('<p><span class="pill warn">0円またはデータなし</span> ' + escapeHtml(empty.join('、')) + '</p>');
+      if (g.partial.length) parts.push('<p><span class="pill warn">一部の日のデータなし</span> ' + escapeHtml(g.partial.map((p) => p.name + '（' + p.days + '日）').join('、')) + '</p>');
+      if (!parts.length) parts.push('<p class="empty">先週は全店のデータがそろっています。</p>');
+      $('gapsBody').innerHTML = parts.join('');
+    }
+
+    // ---------- 操作 ----------
+    function goWeek(start) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || (latestWeekStart && start > latestWeekStart)) return;
+      weekStart = start;
+      openStores.clear();
+      load();
+    }
+    $('prevWeek').onclick = () => { const base = weekStart || latestWeekStart; if (base) goWeek(addDays(base, -7)); };
+    $('nextWeek').onclick = () => { if (weekStart) goWeek(addDays(weekStart, 7)); };
+    $('weekSelect').onchange = (e) => goWeek(e.target.value);
+    $('reloadBtn').onclick = () => load();
+    $('dailyMode').onclick = (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (!btn || !data) return;
+      dailyMode = btn.getAttribute('data-mode');
+      $('dailyMode').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      renderDailyChart();
+    };
+    $('ratioMode').onclick = (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (!btn || !data) return;
+      ratioMode = btn.getAttribute('data-mode');
+      $('ratioMode').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      renderRatioChart();
+    };
+    $('filterChips').onclick = (e) => {
+      const chip = e.target.closest('[data-filter]');
+      if (!chip) return;
+      filter = chip.getAttribute('data-filter');
+      renderStores();
+    };
+    $('sortSelect').onchange = (e) => { sortKey = e.target.value; renderStores(); };
+    $('searchBox').oninput = (e) => { query = e.target.value; renderStores(); };
+    $('storeList').onclick = (e) => {
+      const head = e.target.closest('[data-toggle]');
+      if (head) toggleStore(head.getAttribute('data-toggle'));
+    };
+    ['behindList', 'grewList'].forEach((id) => {
+      $(id).onclick = (e) => {
+        const li = e.target.closest('[data-store]');
+        if (li) openStore(li.getAttribute('data-store'));
+      };
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.target && /input|select|textarea/i.test(e.target.tagName)) return;
+      if (e.key === 'ArrowLeft') $('prevWeek').click();
+      if (e.key === 'ArrowRight' && !$('nextWeek').disabled) $('nextWeek').click();
+    });
+
+    if (window.Chart) {
+      Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
+      Chart.defaults.color = COLORS.muted;
+    }
+    load();
+  </script>
+</body>
+</html>

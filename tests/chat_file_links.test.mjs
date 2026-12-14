@@ -157,3 +157,29 @@ test('LINE entry fails closed for unavailable memberships, ambiguous stores and 
   assert.match(ctx.alerts[0], /通信状態/);
   assert.ok(chat.includes('if (openRequestedReservationCalendar(groupsLoaded === true)) return;'));
 });
+
+test('sales weekly report links open in the same M-talk window and keep only the room and week', () => {
+  const ctx = calendarContext();
+  const html = ctx.renderCardAction({
+    label: 'グラフと店舗別の詳しいページを開く',
+    style: 'primary',
+    url: 'https://marugo-s.github.io/line_report/mtalk_sales_weekly.html?from=chat&group_id=52&week_start=2026-12-07&token=synthetic#private',
+  }, 52);
+  assert.match(html, /href="https:\/\/marugo-s\.github\.io\/line_report\/mtalk_sales_weekly\.html\?from=chat&amp;group_id=52&amp;week_start=2026-12-07"/);
+  assert.doesNotMatch(html, /target="_blank"|synthetic|private/);
+  assert.equal(ctx.resolveMtalkSalesWeeklyLink('mtalk_sales_weekly.html?week_start=2026-99-99', 41).url,
+    'https://marugo-s.github.io/line_report/mtalk_sales_weekly.html?from=chat&group_id=41');
+  for (const url of [
+    'https://example.org/line_report/mtalk_sales_weekly.html?group_id=52',
+    'https://marugo-s.github.io/other/mtalk_sales_weekly.html',
+    'https://marugo-s.github.io/line_report/fake-mtalk_sales_weekly.html',
+    'https://fake@marugo-s.github.io/line_report/mtalk_sales_weekly.html',
+    'javascript:alert(1)',
+  ]) assert.equal(ctx.resolveMtalkSalesWeeklyLink(url, 52), null, url);
+  const disabled = ctx.renderCardAction({ url: 'mtalk_sales_weekly.html', label: '開く' }, 0);
+  assert.match(disabled, /disabled/);
+  assert.doesNotMatch(disabled, /href=/);
+  ctx.window.location.href = 'http://localhost:8799/line_report/chat.html';
+  assert.match(ctx.resolveMtalkSalesWeeklyLink('https://marugo-s.github.io/line_report/mtalk_sales_weekly.html?group_id=52', 41).url,
+    /^http:\/\/localhost:8799\/line_report\/mtalk_sales_weekly\.html\?from=chat&group_id=52$/);
+});

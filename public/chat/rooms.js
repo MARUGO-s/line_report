@@ -657,6 +657,29 @@ function resolveMtalkCardScheduleLink(value, messageGroupId) {
   }
 }
 
+// 全店舗売上の週報ページ（mtalk_sales_weekly.html）は M-talk と同じログインで読むので、
+// 別タブではなく同じ画面で開く。同名の外部ページは対象外。ルームと週以外の値は引き継がない。
+function resolveMtalkSalesWeeklyLink(value, messageGroupId) {
+  try {
+    const source = new URL(String(value || ''), window.location.href);
+    if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) return null;
+    const bases = [new URL('./', window.location.href), new URL('https://marugo-s.github.io/line_report/')];
+    const base = bases.find((candidate) => source.origin === candidate.origin
+      && source.pathname === candidate.pathname + 'mtalk_sales_weekly.html');
+    if (!base) return null;
+    const groupId = Number(source.searchParams.get('group_id') || source.searchParams.get('group') || messageGroupId);
+    if (!Number.isSafeInteger(groupId) || groupId <= 0) return { groupId: 0, url: '' };
+    const url = new URL('mtalk_sales_weekly.html', window.location.href);
+    url.searchParams.set('from', 'chat');
+    url.searchParams.set('group_id', String(groupId));
+    const weekStart = String(source.searchParams.get('week_start') || '');
+    if (/^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(weekStart)) url.searchParams.set('week_start', weekStart);
+    return { groupId, url: url.href };
+  } catch (_) {
+    return null;
+  }
+}
+
 function openReservationSchedule(groupId, tab, month) {
   const id = Number(groupId || (talkMenuGroup && talkMenuGroup.id) || currentGroupId);
   if (!Number.isSafeInteger(id) || id <= 0) return;
