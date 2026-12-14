@@ -778,10 +778,10 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 
 - 公開コード入口: 45件
 - Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
-- 共有TypeScriptモジュール: 123件
+- 共有TypeScriptモジュール: 124件
 - 補助・運用・レガシーコード: 41件
-- admin-api静的ルート: 150件
-- SQL migrations: 323件（全件の構文・関係はGraphify/knowledge:checkで監査）
+- admin-api静的ルート: 151件
+- SQL migrations: 324件（全件の構文・関係はGraphify/knowledge:checkで監査）
 - テストファイル: 137件
 
 ### 公開画面・ブラウザコード
@@ -950,6 +950,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/mtalk_room_settings.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_sales_weekly.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `supabase/functions/_shared/mtalk_sales_weekly_data.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
+| `supabase/functions/_shared/mtalk_sales_weekly_share.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `supabase/functions/_shared/mtalk_schedule_register.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/mtalk_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_web_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
@@ -1077,6 +1078,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/chat-room-config` | OPS-01 / DEV-02 |
 | `/chat-room-purge` | OPS-01 / DEV-02 |
 | `/chat-sales-weekly` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
+| `/chat-sales-weekly-shared` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `/chat-schedule` | RSV-01 / OPS-01 / DEV-02 |
 | `/chat-schedule/event` | RSV-01 / OPS-01 / DEV-02 |
 | `/chat-schedule/reservation` | RSV-01 / OPS-01 / DEV-02 |
