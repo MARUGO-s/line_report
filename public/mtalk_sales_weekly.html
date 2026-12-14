@@ -368,7 +368,24 @@
       $('loading').classList.add('hidden');
       $('content').classList.add('hidden');
     }
-    async function load() {
+    // 週を切り替えたときは、最後に頼んだ週の結果だけを表示する。
+    // 週（weekStart）は読み込みに成功してから確定し、失敗したら前の表示をそのまま残す。
+    let loadSeq = 0;
+    function showLoadError(message, seq) {
+      if (seq !== loadSeq) return;
+      if (data) {
+        $('errorNote').textContent = message;
+        $('errorNote').classList.remove('hidden');
+        $('loading').classList.add('hidden');
+        $('content').classList.remove('hidden');
+        renderWeekNav();
+      } else {
+        showError(message);
+      }
+    }
+    async function load(targetWeek) {
+      const seq = ++loadSeq;
+      const requestedWeek = targetWeek === undefined ? weekStart : targetWeek;
       $('errorNote').classList.add('hidden');
       $('loading').classList.remove('hidden');
       $('content').classList.add('hidden');
@@ -377,6 +394,7 @@
         return;
       }
       const { data: sessionData } = await sb.auth.getSession();
+      if (seq !== loadSeq) return;
       const token = sessionData?.session?.access_token;
       if (!token) {
         $('loginNote').classList.remove('hidden');
@@ -384,16 +402,18 @@
         $('weekRange').textContent = '';
         return;
       }
-      const qs = 'group_id=' + encodeURIComponent(String(groupId)) + (weekStart ? '&week_start=' + encodeURIComponent(weekStart) : '');
+      const qs = 'group_id=' + encodeURIComponent(String(groupId)) + (requestedWeek ? '&week_start=' + encodeURIComponent(requestedWeek) : '');
       try {
         const response = await fetch(apiUrl('/chat-sales-weekly?' + qs), {
           headers: { Authorization: 'Bearer ' + token, apikey: SUPABASE_ANON_KEY }
         });
         const result = await response.json().catch(() => ({}));
+        if (seq !== loadSeq) return;
         if (!response.ok) {
           const msg = typeof result.error === 'string' && result.error ? result.error : ('読み込みに失敗しました（HTTP ' + response.status + '）');
           throw new Error(response.status === 401 ? 'ログインの有効期限が切れました。M-talk を開き直してから、もう一度開いてください。' : msg);
         }
+        if (data && data.week && data.week.start !== result.week.start) openStores.clear();
         data = result;
         latestWeekStart = result.latest_week_start || latestWeekStart;
         weekStart = result.week.start;
@@ -402,7 +422,7 @@
         history.replaceState(null, '', next.pathname + next.search);
         render();
       } catch (error) {
-        showError(error.message || '読み込みに失敗しました。');
+        showLoadError(error.message || '読み込みに失敗しました。', seq);
       }
     }
 
@@ -499,6 +519,14 @@
     }
     function destroyChart(key) { if (charts[key]) { charts[key].destroy(); delete charts[key]; } }
 
+    // 日別の比率は、分子と分母を同じ店で揃えた値を使う（古いデータ形式なら従来の合計に戻す）
+    function dayBudgetRatio(d) {
+      if ('budgeted_sales' in d) return d.budgeted_sales != null && d.budgeted_budget ? d.budgeted_sales / d.budgeted_budget : null;
+      return d.sales != null && d.budget ? d.sales / d.budget : null;
+    }
+    function dayBudget(d) { return 'budgeted_budget' in d ? d.budgeted_budget : d.budget; }
+    function dayPrev(d) { return 'comparable_prev_sales' in d ? d.comparable_prev_sales : d.prev_sales; }
+
     function renderDailyChart() {
       destroyChart('daily');
       const days = data.days;
@@ -506,11 +534,11 @@
       const opts = baseChartOptions();
       let datasets;
       if (dailyMode === 'yen') {
-        $('dailyHint').textContent = '棒が売上、線が予算、点線が前週の同じ曜日です（データのある店の合計）。';
+        $('dailyHint').textContent = '棒が売上（データのある店の合計）、線がその日にデータのある店の予算、点線がその店たちの前週の同じ曜日です。';
         datasets = [
-          { type: 'bar', label: '売上', data: days.map((d) => d.sales), backgroundColor: days.map((d) => d.sales != null && d.budget ? (d.sales >= d.budget ? 'rgba(52,211,153,.75)' : 'rgba(91,157,255,.75)') : 'rgba(91,157,255,.75)'), borderRadius: 6, order: 2 },
-          { type: 'line', label: '予算', data: days.map((d) => d.budget), borderColor: COLORS.warn, backgroundColor: COLORS.warn, pointRadius: 3, tension: .3, order: 1 },
-          { type: 'line', label: '前週', data: days.map((d) => d.prev_sales), borderColor: COLORS.muted, borderDash: [5, 4], pointRadius: 0, tension: .3, order: 0 }
+          { type: 'bar', label: '売上', data: days.map((d) => d.sales), backgroundColor: days.map((d) => dayBudgetRatio(d) != null ? (dayBudgetRatio(d) >= 1 ? 'rgba(52,211,153,.75)' : 'rgba(91,157,255,.75)') : 'rgba(91,157,255,.75)'), borderRadius: 6, order: 2 },
+          { type: 'line', label: '予算', data: days.map((d) => dayBudget(d)), borderColor: COLORS.warn, backgroundColor: COLORS.warn, pointRadius: 3, tension: .3, order: 1 },
+          { type: 'line', label: '前週', data: days.map((d) => dayPrev(d)), borderColor: COLORS.muted, borderDash: [5, 4], pointRadius: 0, tension: .3, order: 0 }
         ];
         opts.scales.y.ticks.callback = (v) => man(v);
         opts.plugins.tooltip.callbacks = {
@@ -522,7 +550,7 @@
         };
       } else {
         $('dailyHint').textContent = '日ごとの予算比です。100% が予算どおり（予算のある日だけ）。';
-        const values = days.map((d) => d.sales != null && d.budget ? Math.round(d.sales / d.budget * 1000) / 10 : null);
+        const values = days.map((d) => { const r = dayBudgetRatio(d); return r == null ? null : Math.round(r * 1000) / 10; });
         datasets = [
           { type: 'bar', label: '予算比', data: values, backgroundColor: values.map((v) => v == null ? COLORS.faint : ratioColor(v / 100)), borderRadius: 6 },
           { type: 'line', label: '100%', data: days.map(() => 100), borderColor: 'rgba(255,255,255,.35)', borderDash: [4, 4], pointRadius: 0 }
@@ -758,9 +786,7 @@
     // ---------- 操作 ----------
     function goWeek(start) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || (latestWeekStart && start > latestWeekStart)) return;
-      weekStart = start;
-      openStores.clear();
-      load();
+      load(start);
     }
     $('prevWeek').onclick = () => { const base = weekStart || latestWeekStart; if (base) goWeek(addDays(base, -7)); };
     $('nextWeek').onclick = () => { if (weekStart) goWeek(addDays(weekStart, 7)); };
