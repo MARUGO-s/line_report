@@ -777,12 +777,12 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 `npm run help:check` は、新しい入口が未分類のまま追加された場合に失敗します。
 
 - 公開コード入口: 44件
-- Edge Functions: 24件（一般向け分類 23 / 隔離配備 1）
-- 共有TypeScriptモジュール: 121件
+- Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
+- 共有TypeScriptモジュール: 122件
 - 補助・運用・レガシーコード: 41件
 - admin-api静的ルート: 149件
-- SQL migrations: 322件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 136件
+- SQL migrations: 323件（全件の構文・関係はGraphify/knowledge:checkで監査）
+- テストファイル: 137件
 
 ### 公開画面・ブラウザコード
 
@@ -850,6 +850,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `marugo-gourmet-weekly-line` | OPS-01 / DEV-02 / SEC-01 |
 | `mtalk-external-post` | OPS-01 / OPS-02 / DEV-02 / SEC-01 |
 | `mtalk-loan-report` | OPS-01 / OPS-02 / DEV-02 / SEC-01 |
+| `mtalk-sales-weekly-cron` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `pv-japan-alert-cron` | FCT-06 / DEV-02 |
 | `receipt-midreport-cron` | SAL-05 / DEV-02 |
 | `receipt-sheets-sync-cron` | SAL-05 / SAL-06 / DEV-02 |
@@ -946,6 +947,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/mtalk_menu_knowledge.ts` | KNW-01 / KNW-02 / OPS-01 / DEV-02 |
 | `supabase/functions/_shared/mtalk_room_id.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_room_settings.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
+| `supabase/functions/_shared/mtalk_sales_weekly.ts` | SAL-04 / SAL-06 / OPS-01 / DEV-02 |
 | `supabase/functions/_shared/mtalk_schedule_register.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/mtalk_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |
 | `supabase/functions/_shared/mtalk_web_search.ts` | OPS-01 / OPS-02 / RSV-01 / JAI-02 / DEV-02 |

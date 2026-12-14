@@ -16,6 +16,7 @@
     "marugo-gourmet-weekly-line",
     "mtalk-external-post",
     "mtalk-loan-report",
+    "mtalk-sales-weekly-cron",
     "pv-japan-alert-cron",
     "receipt-midreport-cron",
     "receipt-sheets-sync-cron",

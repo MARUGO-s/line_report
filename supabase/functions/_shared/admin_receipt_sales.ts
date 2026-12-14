@@ -510,6 +510,50 @@ export async function upsertManualMonthEntries(
   }
 }
 
+/** 月間予算 × 曜日・祝日の重みの自動按分（休業日は0）。予算が無い月は空。 */
+async function allocateDailyBudgetMap(month: string, budgetRow: SalesBudgetRow | null): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  if (!budgetRow || !(budgetRow.budget_yen > 0)) return out
+  const weights: SalesBudgetAllocationWeights = {
+    mon: budgetRow.mon_weight,
+    tue: budgetRow.tue_weight,
+    wed: budgetRow.wed_weight,
+    thu: budgetRow.thu_weight,
+    fri: budgetRow.fri_weight,
+    sat: budgetRow.sat_weight,
+    sun: budgetRow.sun_weight,
+    holiday: budgetRow.holiday_weight,
+    pre_holiday: budgetRow.pre_holiday_weight,
+  }
+  const holidaySet = await fetchJapaneseHolidaySet()
+  const map = allocateDailyBudgetsForMonth(month, budgetRow.budget_yen, weights, new Set(budgetRow.store_closed_dates), holidaySet)
+  for (const [d, v] of map) out.set(d, v)
+  return out
+}
+
+/**
+ * 1店舗・1か月の日別予算（管理画面の「売上分析」と同じ値）。自動按分に、日別予算の直接入力を上書きする。
+ * 全店舗売上の週次ふりかえり（mtalk-sales-weekly-cron）が使う。
+ */
+export async function fetchDailyBudgetMapForMonth(
+  supabase: SupabaseClient,
+  storeKey: string,
+  month: string,
+): Promise<Map<string, number>> {
+  const dayKeys = buildJstDateKeysForMonth(month)
+  if (!dayKeys.length) throw new Error('Invalid budget month')
+  const budgetRow = await fetchSalesBudgetRow(supabase, storeKey, month)
+  const map = await allocateDailyBudgetMap(month, budgetRow)
+  const overrides = await fetchManualDayBudgetMapForStore(
+    supabase,
+    normalizeBudgetStoreKey(storeKey),
+    dayKeys[0],
+    nextSalesDate(dayKeys[dayKeys.length - 1]),
+  )
+  for (const [d, v] of overrides) map.set(d, v)
+  return map
+}
+
 export async function fetchReceiptSalesState(
   supabase: SupabaseClient,
   url: URL,
