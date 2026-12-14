@@ -207,12 +207,47 @@ test("週報ページのデータ: 合計はカードと同じ値、日別は全
   assert.equal(page.totals.budgeted_sales, summary.budgetedSales)
   assert.equal(page.totals.comparable_store_count, summary.comparableStoreCount)
   assert.equal(page.days.length, 7)
-  assert.deepEqual(page.days[0], { date: "2026-12-07", sales: 130_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 2 })
-  assert.deepEqual(page.days[6], { date: "2026-12-13", sales: 80_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 1 })
+  assert.deepEqual(page.days[0], { date: "2026-12-07", sales: 130_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 2, budgeted_sales: 80_000, budgeted_budget: 100_000, comparable_sales: 80_000, comparable_prev_sales: 100_000 })
+  assert.deepEqual(page.days[6], { date: "2026-12-13", sales: 80_000, budget: 100_000, prev_sales: 100_000, stores_with_data: 1, budgeted_sales: 80_000, budgeted_budget: 100_000, comparable_sales: 80_000, comparable_prev_sales: 100_000 })
   const b = page.stores.find((s) => s.key === "b")!
   assert.equal(b.daily[4].sales, null)
   assert.equal(b.daily[0].prev_sales, null)
   assert.deepEqual(page.gaps.no_data, ["C店"])
+})
+
+test("週報ページの日別比率: 予算比も前週比も分子と分母を同じ店で揃える", () => {
+  const r = previousSalesWeek(MONDAY_8AM)
+  const inputs = [
+    // A店: 予算あり・両週データあり
+    { key: "a", name: "A店", sales: new Map([...days("2026-11-30", 7, 100_000), ...days("2026-12-07", 7, 90_000)]), budgets: new Map(days("2026-11-30", 32, 100_000)) },
+    // B店: 予算はあるが今週のデータがまだ来ていない（前週はある）
+    { key: "b", name: "B店", sales: new Map(days("2026-11-30", 7, 200_000)), budgets: new Map(days("2026-11-30", 32, 200_000)) },
+    // C店: 予算なし・今週だけデータあり
+    { key: "c", name: "C店", sales: new Map(days("2026-12-07", 7, 50_000)), budgets: new Map() },
+  ]
+  const page = buildSalesWeeklyPageData(summarizeSalesWeek(r, inputs), inputs)
+  const d = page.days[0]
+  // 合計の列は従来どおり
+  assert.equal(d.sales, 140_000)
+  assert.equal(d.budget, 300_000)
+  assert.equal(d.prev_sales, 300_000)
+  // 予算比: データの来ていない B店の予算、予算のない C店の売上を混ぜない（KPI と同じ 90%）
+  assert.equal(d.budgeted_sales, 90_000)
+  assert.equal(d.budgeted_budget, 100_000)
+  assert.equal(page.totals.budgeted_sales / page.totals.budgeted_budget, 0.9)
+  // 前週比: 両日ともデータのある A店だけ
+  assert.equal(d.comparable_sales, 90_000)
+  assert.equal(d.comparable_prev_sales, 100_000)
+})
+
+test("週報ページ: 週の切り替えは成功してから確定し、古い応答は捨てる", async () => {
+  const page = await read("public/mtalk_sales_weekly.html")
+  assert.match(page, /const seq = \+\+loadSeq;/)
+  assert.match(page, /if \(seq !== loadSeq\) return;/)
+  const goWeek = page.slice(page.indexOf("function goWeek("), page.indexOf("$('prevWeek')"))
+  assert.doesNotMatch(goWeek, /weekStart = /)
+  assert.match(goWeek, /load\(start\)/)
+  assert.match(page, /dayBudgetRatio\(d\)/)
 })
 
 test("週報ページ: admin-api はチャットのログインと週報ルームを確かめ、ページは鍵をURLに入れない", async () => {

@@ -353,6 +353,14 @@ export type SalesWeeklyPageDay = {
   prev_sales: number | null
   /** その日にデータのあった店の数 */
   stores_with_data: number
+  /** 予算比用: その日に予算とデータの両方がある店だけの売上（KPI の予算比と同じ店の揃え方） */
+  budgeted_sales: number | null
+  /** 予算比用: 上と同じ店の予算 */
+  budgeted_budget: number | null
+  /** 前週比用: その日と前週の同じ曜日の両方にデータがある店だけの売上 */
+  comparable_sales: number | null
+  /** 前週比用: 上と同じ店の前週の同じ曜日の売上 */
+  comparable_prev_sales: number | null
 }
 
 export type SalesWeeklyPageStoreDay = { date: string; sales: number | null; budget: number | null; prev_sales: number | null }
@@ -430,13 +438,36 @@ export function buildSalesWeeklyPageData(summary: SalesWeeklySummary, inputs: Sa
     let budget: number | null = null
     let prev: number | null = null
     let withData = 0
+    // 比率は分子と分母を同じ店で揃える（データの来ていない店の予算や前週分を混ぜない）
+    let budgetedSales: number | null = null
+    let budgetedBudget: number | null = null
+    let comparableSales: number | null = null
+    let comparablePrev: number | null = null
     for (const store of stores) {
       const d = store.daily[i]
       if (d.sales != null) { sales = (sales ?? 0) + d.sales; withData += 1 }
       if (d.budget != null) budget = (budget ?? 0) + d.budget
       if (d.prev_sales != null) prev = (prev ?? 0) + d.prev_sales
+      if (d.sales != null && d.budget != null && d.budget > 0) {
+        budgetedSales = (budgetedSales ?? 0) + d.sales
+        budgetedBudget = (budgetedBudget ?? 0) + d.budget
+      }
+      if (d.sales != null && d.prev_sales != null) {
+        comparableSales = (comparableSales ?? 0) + d.sales
+        comparablePrev = (comparablePrev ?? 0) + d.prev_sales
+      }
     }
-    return { date, sales, budget, prev_sales: prev, stores_with_data: withData }
+    return {
+      date,
+      sales,
+      budget,
+      prev_sales: prev,
+      stores_with_data: withData,
+      budgeted_sales: budgetedSales,
+      budgeted_budget: budgetedBudget,
+      comparable_sales: comparableSales,
+      comparable_prev_sales: comparablePrev,
+    }
   })
   return {
     week: { start: range.weekStart, end: range.weekEnd, prev_start: range.prevWeekStart, prev_end: range.prevWeekEnd, month_start: range.monthStart },
