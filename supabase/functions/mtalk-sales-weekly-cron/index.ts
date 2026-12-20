@@ -24,8 +24,9 @@
  *   POST { "dashboard": true }                  → 日次売上ダッシュボード（public/mtalk_sales_dashboard.html）へのボタンだけのカードを投稿
  *                                                 （ルームごとに2週間の共有リンクを発行。同じルームに同じ日は1回だけ、キー sales-dashboard:<JSTの日付>）
  *   POST { "dashboard": true, "dry_run": true } → 投稿も鍵の発行もせず、送り先と組み立てたカードを返す
- *   週報（上の POST {}）は、週報カードを送ったあとに同じルームへこのダッシュボードのカードも送る（2026-12-21〜）。
- *   ダッシュボードのカードが送れなくても週報の結果は変えない（ログだけ）。dry_run では送らない。
+ *   週報（上の POST {}）は、ダッシュボードを別のカードでは送らず、週報カードに「日・月・期間で調べる」ボタンとして入れる
+ *   （2026-12-21〜、週報とダッシュボードを1枚にまとめた）。ダッシュボードの鍵を発行できなくても、週報はボタンなしで送る。
+ *   週報ページの共有リンクにも #d=（ダッシュボードの鍵）を付け、ページからもダッシュボードへ行けるようにする。
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
@@ -78,7 +79,12 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
   const createdAt = new Date()
   // ルームごとに、そのルームから開く詳しいページへのボタンを付ける（URL に鍵は入れない。ページ側で M-talk のログインとメンバーを確かめる）
   const cardFor = (groupId: number) => buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklyPageUrl(groupId, range.weekStart) })
-  const { text, cards } = rooms.length ? cardFor(rooms[0].id) : buildSalesWeeklyCard(summary, createdAt)
+  const { text, cards } = rooms.length
+    ? buildSalesWeeklyCard(summary, createdAt, {
+      pageUrl: salesWeeklyPageUrl(rooms[0].id, range.weekStart),
+      dashboardUrl: `${SALES_DASHBOARD_PAGE_BASE}#k=（送るときにルームごとに発行）`,
+    })
+    : buildSalesWeeklyCard(summary, createdAt)
 
   if (body.dry_run === true) {
     return respond({
@@ -100,11 +106,23 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
     let roomCard = cardFor(room.id)
     // まだこの週を送っていないルームだけ、ログインなしで開ける共有リンクを発行してボタンに使う
     if (!(await alreadySent(supabase, room.id, dedupeKey))) {
+      // 日次売上ダッシュボードの鍵（週報カードのボタンと週報ページから使う）。失敗したらボタンなし。
+      let dashboardUrl: string | null = null
+      let dashboardToken: string | null = null
+      try {
+        const dash = await issueSalesDashboardShareLink(supabase, { groupId: room.id })
+        dashboardToken = dash.token
+        dashboardUrl = salesDashboardSharePageUrl(dash.token, room.id)
+      } catch {
+        console.error("[mtalk-sales-weekly-cron] dashboard link issue failed; weekly card without dashboard button")
+      }
       try {
         const share = await issueSalesWeeklyShareLink(supabase, { groupId: room.id, weekStart: range.weekStart })
-        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklySharePageUrl(share.token, room.id, range.weekStart) })
+        const pageUrl = salesWeeklySharePageUrl(share.token, room.id, range.weekStart) + (dashboardToken ? `&d=${dashboardToken}` : "")
+        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl, dashboardUrl })
       } catch {
         console.error("[mtalk-sales-weekly-cron] share link issue failed; using login link")
+        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklyPageUrl(room.id, range.weekStart), dashboardUrl })
       }
     }
     const posted = await postChatCardIndependent(supabase, { groupId: room.id, text: roomCard.text, cards: roomCard.cards, kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })
@@ -115,23 +133,10 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
     console.error(`[mtalk-sales-weekly-cron] post failed: ${failed} room(s)`)
     return respond({ ok: false, error: "M-talkへの投稿を完了できませんでした", rooms: results }, 502)
   }
-  // 週報を新しく送ったルームにだけ、一緒に日次売上ダッシュボードのカードも送る。失敗しても週報の結果は変えない。
-  const freshRooms = rooms.filter((r) => results.some((x) => x.group_id === r.id && !x.deduplicated))
-  let dashboard: { rooms: number; failed: number } | { error: true } | { skipped: true } = { skipped: true }
-  if (freshRooms.length) {
-    try {
-      const sent = await postDashboardCards(supabase, freshRooms)
-      dashboard = { rooms: sent.results.length, failed: sent.failed }
-      if (sent.failed) console.error(`[mtalk-sales-weekly-cron] dashboard post with weekly failed: ${sent.failed} room(s)`)
-    } catch (error) {
-      dashboard = { error: true }
-      console.error("[mtalk-sales-weekly-cron] dashboard post with weekly failed:", error instanceof Error ? error.message.slice(0, 80) : "unknown")
-    }
-  }
-  return respond({ ok: true, week: { start: range.weekStart, end: range.weekEnd }, rooms: results, deduplicated: results.every((r) => r.deduplicated), dashboard })
+  return respond({ ok: true, week: { start: range.weekStart, end: range.weekEnd }, rooms: results, deduplicated: results.every((r) => r.deduplicated) })
 }
 
-/** 日次売上ダッシュボードへのボタンだけのカードを、週報Botのいるルームへ投稿する（手動用。毎週は週報を送ったあとに postDashboardCards で送る）。 */
+/** 日次売上ダッシュボードへのボタンだけのカードを、週報Botのいるルームへ投稿する（手動用。毎週は週報カードのボタンに入る）。 */
 async function runDashboard(supabase: DbClient, body: Record<string, unknown>) {
   const rooms = await salesWeeklyBotRooms(supabase)
   const dedupeKey = salesDashboardDedupeKey(jstToday())

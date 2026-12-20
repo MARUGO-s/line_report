@@ -245,7 +245,7 @@ function storeLine(s: SalesWeeklyStoreRow): string {
 export function buildSalesWeeklyCard(
   summary: SalesWeeklySummary,
   createdAt: Date = new Date(),
-  options: { pageUrl?: string | null } = {},
+  options: { pageUrl?: string | null; dashboardUrl?: string | null } = {},
 ): { text: string; cards: ChatCard[] } {
   const { range } = summary
   const createdJst = new Date(createdAt.getTime() + 9 * 3_600_000)
@@ -328,6 +328,13 @@ export function buildSalesWeeklyCard(
       header: { eyebrow: '全店舗売上', title: '週次ふりかえり', subtitle: `${period} · ${created} 作成` },
       sections,
       ...(options.pageUrl ? { action: { label: 'グラフと店舗別の詳しいページを開く', url: options.pageUrl, style: 'primary' as const } } : {}),
+      // 日次売上ダッシュボード（日・月・期間で調べる）へのボタン。あるときは週報ページのボタンと並べる。
+      ...(options.pageUrl && options.dashboardUrl ? {
+        actions: [
+          { label: 'グラフと店舗別の詳しいページを開く', url: options.pageUrl, style: 'primary' as const },
+          { label: '日・月・期間で調べる', url: options.dashboardUrl, style: 'secondary' as const },
+        ],
+      } : {}),
     }],
   }
 }

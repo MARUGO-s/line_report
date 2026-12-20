@@ -467,15 +467,30 @@ test("ダッシュボード: migration・admin-api・cron・ページのつな�
   assert.match(page, /data-mode="day"[\s\S]*data-mode="month"[\s\S]*data-mode="range"/)
 })
 
-test("ダッシュボード: 週報を新しく送ったルームにだけ、週報のあとでカードも送る（失敗しても週報は成功のまま）", async () => {
+test("週報とダッシュボードを1枚に: 週報カードに「日・月・期間で調べる」ボタン、ダッシュボード単独の毎週カードは送らない", async () => {
+  const range = resolveSalesWeekRange("2026-12-14", new Date("2026-12-21T00:00:00Z"))!
+  const summary = summarizeSalesWeek(range, [])
+  const both = buildSalesWeeklyCard(summary, new Date("2026-12-20T23:00:00Z"), { pageUrl: "https://example.test/w", dashboardUrl: "https://example.test/d" })
+  assert.deepEqual(both.cards[0].actions?.map((a) => [a.label, a.url, a.style]), [
+    ["グラフと店舗別の詳しいページを開く", "https://example.test/w", "primary"],
+    ["日・月・期間で調べる", "https://example.test/d", "secondary"],
+  ])
+  // ダッシュボードの鍵が無いときは、これまでどおり週報ページのボタンだけ
+  const weeklyOnly = buildSalesWeeklyCard(summary, new Date("2026-12-20T23:00:00Z"), { pageUrl: "https://example.test/w" })
+  assert.equal(weeklyOnly.cards[0].actions, undefined)
+  assert.equal(weeklyOnly.cards[0].action?.url, "https://example.test/w")
+
   const cron = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
-  const weeklyEnd = cron.indexOf("return respond({ ok: true, week:")
-  const dashboardCall = cron.indexOf("await postDashboardCards(supabase, freshRooms)")
-  const weeklyPost = cron.indexOf("kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })")
-  assert.ok(weeklyPost > 0 && dashboardCall > weeklyPost && dashboardCall < weeklyEnd)
-  assert.match(cron, /results\.some\(\(x\) => x\.group_id === r\.id && !x\.deduplicated\)/)
-  assert.match(cron, /dashboard post with weekly failed/)
-  // dry_run（週報）はダッシュボードを送らない
-  const dryRun = cron.indexOf("if (body.dry_run === true) {")
-  assert.ok(dryRun > 0 && dryRun < dashboardCall)
+  const runStart = cron.indexOf("async function run(")
+  const runEnd = cron.indexOf("async function runDashboard(")
+  const run = cron.slice(runStart, runEnd)
+  assert.match(run, /issueSalesDashboardShareLink\(supabase, \{ groupId: room\.id \}\)/)
+  assert.match(run, /buildSalesWeeklyCard\(summary, createdAt, \{ pageUrl, dashboardUrl \}\)/)
+  assert.match(run, /&d=\$\{dashboardToken\}/)
+  assert.doesNotMatch(run, /postDashboardCards/)
+
+  const page = await read("public/mtalk_sales_weekly.html")
+  assert.match(page, /get\('d'\)/)
+  assert.match(page, /id="dashboardLink"/)
+  assert.match(page, /mtalk_sales_dashboard\.html/)
 })
