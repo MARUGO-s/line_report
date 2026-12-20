@@ -239,3 +239,10 @@ gourmet は取得の失敗を「一休（BISTRO CAVACAVA）：ログイン情報
 - データ: admin-api `GET /chat-sales-weekly?group_id=&week_start=`。`authenticateChatMember(..., "view")` に加え、そのルームに週報Bot（…b075）が参加していて 1対1・ゴミ箱・管理者通知ではないこと（`findSalesWeeklyRoom`）。つまりカードが届く人と同じ範囲。`week_start` は終わった週の月曜だけ。値はカードと同じ `summarizeSalesWeek` から作る（`buildSalesWeeklyPageData`）。ページから業務テーブルへは触れない。
 - 画面: 週の切り替え（前週・次週・一覧）、売上合計・予算比・前週比・月初からの予算比、日別グラフ（売上・予算・前週の同じ曜日、予算比表示に切替）、店舗ごとの予算比・前週比の横棒、予算に届かなかった店・伸びた店、店舗一覧（絞り込み・並べ替え・検索、タップで7日間のグラフと日別表）、0円・データ欠け（原因は推測しない）。
 - 既存の週報カードの本文・LINE送信は変えていない。カードにボタンが1つ増えるだけ。
+
+### 日次売上ダッシュボード（2026-12-21 追加）
+
+- ページ: `public/mtalk_sales_dashboard.html`。日・月・期間（最大93日）を切り替えて、店舗ごとの売上・予算・予算比を見る。開くたびに読み直す。
+- データ: admin-api `POST /chat-sales-dashboard-shared`（本文 `{ key, from?, to? }`）。週報と同じ読み込み（`fetchUnifiedDailySales`・日別予算）。期間を省くと「昨日の月の1日〜昨日」。
+- 共有リンク: `#k=鍵`、期限2週間、発行したルームだけ。表は `sales_dashboard_share_links`（migration `20261221030000_sales_dashboard_share_links.sql`、ハッシュだけ保存、anon/authenticated 不可）。週報の鍵とは別。
+- 投稿: `mtalk-sales-weekly-cron` に `POST { "dashboard": true }`（`"dry_run": true` で確認だけ）。ボタンだけのカードを週報Botとして投稿。同じルームに同じ日は1回だけ（`sales-dashboard:<JSTの日付>`）。月曜8時の週報と cron は変えない。

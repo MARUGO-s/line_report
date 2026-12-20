@@ -20,6 +20,11 @@
  * verify_jwt = false（pg_cron は利用者JWTを持たない）。関数入口で CRON_AUTH_TOKEN（または Vault の同じ値）を必須にする。
  * 売上は fetchUnifiedDailySales（日別修正 → ジャーナル → レシート）、予算は管理画面と同じ日割り（fetchDailyBudgetMapForMonth）。
  * 1つでもルームへの投稿に失敗すると 502（同じ週でやり直すと投稿済みのルームは飛ばす）。金額・本文はログへ出さない。
+ *
+ *   POST { "dashboard": true }                  → 日次売上ダッシュボード（public/mtalk_sales_dashboard.html）へのボタンだけのカードを投稿
+ *                                                 （ルームごとに2週間の共有リンクを発行。同じルームに同じ日は1回だけ、キー sales-dashboard:<JSTの日付>）
+ *   POST { "dashboard": true, "dry_run": true } → 投稿も鍵の発行もせず、送り先と組み立てたカードを返す
+ *   週報（上の POST {}）と月曜8時の cron は変えない。
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
@@ -37,6 +42,15 @@ import {
   summarizeSalesWeek,
 } from "../_shared/mtalk_sales_weekly.ts"
 import { issueSalesWeeklyShareLink, salesWeeklySharePageUrl } from "../_shared/mtalk_sales_weekly_share.ts"
+import {
+  buildSalesDashboardCard,
+  issueSalesDashboardShareLink,
+  jstToday,
+  salesDashboardDedupeKey,
+  SALES_DASHBOARD_PAGE_BASE,
+  salesDashboardShareExpiresAt,
+  salesDashboardSharePageUrl,
+} from "../_shared/mtalk_sales_dashboard.ts"
 
 // deno-lint-ignore no-explicit-any
 type DbClient = any
@@ -103,6 +117,44 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
   return respond({ ok: true, week: { start: range.weekStart, end: range.weekEnd }, rooms: results, deduplicated: results.every((r) => r.deduplicated) })
 }
 
+/** 日次売上ダッシュボードへのボタンだけのカードを、週報Botのいるルームへ投稿する（週報とは別。cron からは呼ばない）。 */
+async function runDashboard(supabase: DbClient, body: Record<string, unknown>) {
+  const rooms = await salesWeeklyBotRooms(supabase)
+  const dedupeKey = salesDashboardDedupeKey(jstToday())
+  if (body.dry_run === true) {
+    const preview = buildSalesDashboardCard(`${SALES_DASHBOARD_PAGE_BASE}#k=（送るときにルームごとに発行）`, salesDashboardShareExpiresAt().toISOString())
+    return respond({
+      ok: true,
+      dry_run: true,
+      dashboard: true,
+      bot_name: SALES_WEEKLY_BOT_USERNAME,
+      rooms: await Promise.all(rooms.map(async (r) => ({ group_id: r.id, name: r.name, already_sent: await alreadySent(supabase, r.id, dedupeKey) }))),
+      text: preview.text,
+      cards: preview.cards,
+    })
+  }
+  if (!rooms.length) return respond({ ok: false, error: "送り先のルーム（Botが参加しているルーム）がありません" }, 404)
+  const asUser = { id: SALES_WEEKLY_BOT_ID, username: SALES_WEEKLY_BOT_USERNAME }
+  const results: { group_id: number; name: string; deduplicated: boolean }[] = []
+  let failed = 0
+  for (const room of rooms) {
+    if (await alreadySent(supabase, room.id, dedupeKey)) {
+      results.push({ group_id: room.id, name: room.name, deduplicated: true })
+      continue
+    }
+    const share = await issueSalesDashboardShareLink(supabase, { groupId: room.id })
+    const card = buildSalesDashboardCard(salesDashboardSharePageUrl(share.token, room.id), share.expiresAt)
+    const posted = await postChatCardIndependent(supabase, { groupId: room.id, text: card.text, cards: card.cards, kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })
+    if (!posted.ok) { failed++; continue }
+    results.push({ group_id: room.id, name: room.name, deduplicated: Boolean(posted.skipped) })
+  }
+  if (failed) {
+    console.error(`[mtalk-sales-weekly-cron] dashboard post failed: ${failed} room(s)`)
+    return respond({ ok: false, error: "M-talkへの投稿を完了できませんでした", rooms: results }, 502)
+  }
+  return respond({ ok: true, dashboard: true, rooms: results, deduplicated: results.every((r) => r.deduplicated) })
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return respond({ ok: false, error: "method not allowed" }, 405)
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -117,6 +169,7 @@ Deno.serve(async (req) => {
     body = {}
   }
   try {
+    if (body.dashboard === true) return await runDashboard(supabase, body)
     return await run(supabase, body)
   } catch (error) {
     // 金額・本文・DBの詳細は出さない（種類だけ）

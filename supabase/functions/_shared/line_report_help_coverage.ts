@@ -41,6 +41,7 @@ export const PUBLIC_CODE_HELP_CODES: Record<string, string[]> = {
   'public/mtalk_journal_ai.html': ['JAI-02', 'DEV-01'],
   'public/mtalk_schedule.html': ['RSV-01', 'DEV-01'],
   'public/mtalk_sales_weekly.html': ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-01'],
+  'public/mtalk_sales_dashboard.html': ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-01'],
   'public/pages-config.js': ['SYS-01', 'SYS-02', 'DEV-01'],
   'public/petty_cash.html': ['OPS-03', 'DEV-01'],
   'public/pos-journal.html': ['JRN-02', 'JRN-05', 'JAI-04', 'DEV-01'],
@@ -100,6 +101,7 @@ const SHARED_MODULE_RULES: SharedModuleRule[] = [
   // 全店舗売上の週次ふりかえりは売上の集計なので、汎用の mtalk_.* より前に置く。
   { pattern: /^mtalk_sales_weekly(_data)?\.ts$/, codes: ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-02'] },
   { pattern: /^mtalk_sales_weekly_share\.ts$/, codes: ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-02'] },
+  { pattern: /^mtalk_sales_dashboard(_data)?\.ts$/, codes: ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-02'] },
   { pattern: /^mtalk_menu_knowledge\.ts$/, codes: ['KNW-01', 'KNW-02', 'OPS-01', 'DEV-02'] },
   { pattern: /^(chat_.*|mtalk_.*|web_push|apns_push|call_push|native_push_dispatch)\.ts$/, codes: ['OPS-01', 'OPS-02', 'RSV-01', 'JAI-02', 'DEV-02'] },
   { pattern: /^competitor_review_context\.ts$/, codes: ['REV-01', 'REV-02', 'DEV-02'] },
@@ -152,6 +154,7 @@ export function helpCodesForApiPath(path: string): string[] {
   if (value.startsWith('/access/')) return ['ADM-01', 'ADM-02', 'DEV-02']
   if (value.startsWith('/chat-admin')) return ['ADM-01', 'ADM-03', 'OPS-01', 'DEV-02']
   if (value.startsWith('/chat-sales-weekly')) return ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-02']
+  if (value === '/chat-sales-dashboard-shared') return ['SAL-04', 'SAL-06', 'OPS-01', 'DEV-02']
   if (value.startsWith('/chat-schedule')) return ['RSV-01', 'OPS-01', 'DEV-02']
   if (value.startsWith('/chat-media')) return ['OPS-02', 'OPS-04', 'DEV-02']
   if (value.startsWith('/chat-menu-knowledge')) return ['KNW-01', 'KNW-02', 'OPS-01', 'DEV-02']
