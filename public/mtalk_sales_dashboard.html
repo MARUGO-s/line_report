@@ -345,7 +345,9 @@
       const sum = summarize(data, day, day);
       const prev = addDays(day, -1);
       const prevTotal = sum.stores.reduce((a, s) => a + (storeSales(data, s.key, prev) || 0), 0);
-      const ch = change(sum.total, prevTotal);
+      // 前日データが欠けた店があると、合計の前日比は欠けた分だけ跳ねて見える。店舗行と同じく「—」にする。
+      const prevMissing = sum.stores.some((s) => storeSales(data, s.key, prev) == null);
+      const ch = prevMissing ? { text: '—', cls: 'flat' } : change(sum.total, prevTotal);
       $('periodLabel').textContent = jpDate(day);
       $('periodMeta').textContent = sum.stores.length + '店舗のデータ';
       $('kpis').innerHTML =

@@ -299,15 +299,18 @@
     const shareKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '') || [''])[0];
     // 日次売上ダッシュボードの鍵（#d=）。週報カードから開いたときだけ付く。あれば「日・月・期間で調べる」ボタンを出す。
     const dashboardKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('d') || '') || [''])[0];
-    if (dashboardKey) {
+    // 同じタブで開き、ダッシュボードの「‹ 週報」でこのページ（同じ鍵・同じ週）へ戻れるようにする。
+    // 週を切り替えたら ws も表示中の週に更新し、戻ったとき元の週に戻らないようにする。
+    function updateDashboardLink(ws) {
+      if (!dashboardKey) return;
       const dashUrl = new URL('mtalk_sales_dashboard.html', location.href);
       if (Number.isSafeInteger(groupId) && groupId > 0) dashUrl.searchParams.set('group_id', String(groupId));
-      // 同じタブで開き、ダッシュボードの「‹ 週報」でこのページ（同じ鍵・同じ週）へ戻れるようにする
-      const wsParam = /^\d{4}-\d{2}-\d{2}$/.test(params.get('week_start') || '') ? params.get('week_start') : '';
+      const wsParam = /^\d{4}-\d{2}-\d{2}$/.test(ws || '') ? ws : '';
       dashUrl.hash = 'k=' + dashboardKey + (shareKey ? '&w=' + shareKey : '') + (wsParam ? '&ws=' + wsParam : '');
       $('dashboardLink').href = dashUrl.href;
       $('dashboardLink').classList.remove('hidden');
     }
+    updateDashboardLink(params.get('week_start'));
     let sharedView = false;
     const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
     const COLORS = {
@@ -478,6 +481,7 @@
 
     // ---------- 表示 ----------
     function render() {
+      updateDashboardLink(data.week.start);
       $('loading').classList.add('hidden');
       $('content').classList.remove('hidden');
       renderWeekNav();

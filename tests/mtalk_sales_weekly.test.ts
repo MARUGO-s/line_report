@@ -512,3 +512,16 @@ test("ダッシュボードの戻るボタン: 週報から来たら「‹ 週�
   assert.match(cron, /&w=\$\{share\.token\}&ws=\$\{range\.weekStart\}/)
   assert.match(cron, /dashboardUrl: dashboardWithBack/)
 })
+
+test("ダッシュボード日表示: 前日データが欠けた店がある場合は合計の前日比を「—」にする", async () => {
+  const page = await read("public/mtalk_sales_dashboard.html")
+  assert.match(page, /const prevMissing = sum\.stores\.some\(\(s\) => storeSales\(data, s\.key, prev\) == null\)/)
+  assert.match(page, /const ch = prevMissing \? \{ text: '—', cls: 'flat' \} : change\(sum\.total, prevTotal\)/)
+})
+
+test("週報ページ: 週を切り替えたら「日・月・期間で調べる」リンクの ws も表示中の週に更新する", async () => {
+  const page = await read("public/mtalk_sales_weekly.html")
+  assert.match(page, /function updateDashboardLink\(ws\)/)
+  assert.match(page, /updateDashboardLink\(params\.get\('week_start'\)\)/)
+  assert.match(page, /function render\(\) \{\s*\n\s*updateDashboardLink\(data\.week\.start\)/)
+})
