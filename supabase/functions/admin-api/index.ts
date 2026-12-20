@@ -248,6 +248,8 @@ import { isMtalkSyntheticRoomId, mtalkSyntheticRoomId } from "../_shared/mtalk_r
 import { buildSalesWeeklyPageData, previousSalesWeek, resolveSalesWeekRange, summarizeSalesWeek } from "../_shared/mtalk_sales_weekly.ts"
 import { findSalesWeeklyRoom, loadSalesWeeklyStoreInputs } from "../_shared/mtalk_sales_weekly_data.ts"
 import { resolveSalesWeeklyShareLink } from "../_shared/mtalk_sales_weekly_share.ts"
+import { buildSalesDashboardData, jstToday, resolveSalesDashboardRange, resolveSalesDashboardShareLink } from "../_shared/mtalk_sales_dashboard.ts"
+import { loadSalesDashboardStoreInputs } from "../_shared/mtalk_sales_dashboard_data.ts"
 import {
   ensureMtalkRoomSettings,
   loadMtalkStoreBot,
@@ -1592,6 +1594,17 @@ Deno.serve(async (req, info) => {
   if (req.method === "GET" && path === "/chat-sales-weekly") {
     try {
       return json(await handleChatSalesWeekly(req, url, supabase), 200)
+    } catch (e) {
+      const err = asAppError(e)
+      return json({ error: err.message }, err.status)
+    }
+  }
+
+  // 全店舗売上の日次売上ダッシュボードの共有リンク（#k=鍵、期限2週間）。ログインなしで、鍵を発行したルームのダッシュボードだけを返す。
+  // 鍵と期間（from/to）は POST の本文で受け取る。週報の鍵では開けない（別の表）。管理トークンは使わない。
+  if (req.method === "POST" && path === "/chat-sales-dashboard-shared") {
+    try {
+      return json(await handleChatSalesDashboardShared(workReq, supabase), 200)
     } catch (e) {
       const err = asAppError(e)
       return json({ error: err.message }, err.status)
@@ -6926,6 +6939,31 @@ async function handleChatSalesWeeklyShared(
     latest_week_start: range.weekStart,
     generated_at: new Date().toISOString(),
     ...buildSalesWeeklyPageData(summary, inputs),
+  }
+}
+
+async function handleChatSalesDashboardShared(
+  workReq: Request,
+  supabase: ReturnType<typeof createClient<any>>,
+): Promise<Record<string, unknown>> {
+  const body = await parseJson(workReq)
+  const record = isRecord(body) ? body : {}
+  const link = await resolveSalesDashboardShareLink(supabase, record.key)
+  const invalid = { status: 401, message: "このリンクは無効か、期限が切れています。" } satisfies AppError
+  if (!link) throw invalid
+  const room = await findSalesWeeklyRoom(supabase, link.groupId)
+  if (!room) throw invalid
+  const range = resolveSalesDashboardRange(record.from, record.to)
+  if (!range) throw { status: 400, message: "期間が正しくありません（最大93日、今日まで）。" } satisfies AppError
+  const inputs = await loadSalesDashboardStoreInputs(supabase, range)
+  return {
+    ok: true,
+    shared: true,
+    expires_at: link.expiresAt,
+    room: { group_id: room.id, name: room.name },
+    today_jst: jstToday(),
+    generated_at: new Date().toISOString(),
+    ...buildSalesDashboardData(range, inputs),
   }
 }
 

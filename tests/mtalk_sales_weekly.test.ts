@@ -358,3 +358,111 @@ test("週報の共有リンク: 表は Edge Function だけが触れ、ページ
   // ログインしていれば先にログインで開く
   assert.ok(page.indexOf("sb.auth.getSession()") < page.indexOf("await loadShared(seq)"))
 })
+
+import {
+  buildSalesDashboardCard,
+  buildSalesDashboardData,
+  issueSalesDashboardShareLink,
+  jstToday,
+  resolveSalesDashboardRange,
+  resolveSalesDashboardShareLink,
+  salesDashboardBudgetMonths,
+  salesDashboardDedupeKey,
+  SALES_DASHBOARD_PAGE_BASE,
+  SALES_DASHBOARD_SHARE_TTL_DAYS,
+  salesDashboardSharePageUrl,
+} from "../supabase/functions/_shared/mtalk_sales_dashboard.ts"
+
+function fakeDashboardDb() {
+  const rows: Record<string, unknown>[] = []
+  return {
+    rows,
+    from(table: string) {
+      assert.equal(table, "sales_dashboard_share_links")
+      const filters: [string, unknown][] = []
+      const q = {
+        insert: async (row: Record<string, unknown>) => { rows.push({ revoked_at: null, ...row }); return { error: null } },
+        select: () => q,
+        eq: (col: string, v: unknown) => { filters.push([col, v]); return q },
+        maybeSingle: async () => ({ data: rows.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+      }
+      return q
+    },
+  }
+}
+
+test("ダッシュボード: 期間の既定は昨日の月の1日〜昨日、上限93日・未来・古すぎ・逆順は不可", () => {
+  const now = new Date("2026-12-20T18:20:00Z") // JST 12/21 3:20
+  assert.equal(jstToday(now), "2026-12-21")
+  assert.deepEqual(resolveSalesDashboardRange(undefined, undefined, now), { from: "2026-12-01", to: "2026-12-20" })
+  assert.deepEqual(resolveSalesDashboardRange(undefined, undefined, new Date("2026-12-01T01:00:00Z")), { from: "2026-11-01", to: "2026-11-30" })
+  assert.deepEqual(resolveSalesDashboardRange("2026-12-16", "2026-12-17", now), { from: "2026-12-16", to: "2026-12-17" })
+  assert.deepEqual(resolveSalesDashboardRange("2026-09-20", "2026-12-21", now), { from: "2026-09-20", to: "2026-12-21" })
+  assert.equal(resolveSalesDashboardRange("2026-09-19", "2026-12-21", now), null)
+  assert.equal(resolveSalesDashboardRange("2026-12-18", "2026-12-17", now), null)
+  assert.equal(resolveSalesDashboardRange("2026-12-21", "2026-12-22", now), null)
+  assert.equal(resolveSalesDashboardRange("2024-12-31", "2025-01-02", now), null)
+  assert.equal(resolveSalesDashboardRange("2026-02-30", "2026-03-01", now), null)
+  assert.equal(resolveSalesDashboardRange("2026-12-01", undefined, now), null)
+  assert.deepEqual(salesDashboardBudgetMonths({ from: "2026-11-25", to: "2026-12-03" }), ["2026-11", "2026-12"])
+})
+
+test("ダッシュボード: ページのデータは日ごとに売上と予算、データの無い日は null", () => {
+  const data = buildSalesDashboardData({ from: "2026-12-16", to: "2026-12-17" }, [
+    { key: "a", name: "A", sales: new Map([["2026-12-16", 100], ["2026-12-17", 0]]), budgets: new Map([["2026-12-17", 50]]) },
+    { key: "b", name: "B", sales: new Map(), budgets: new Map([["2026-12-16", 10]]) },
+  ])
+  assert.deepEqual(data.dates, ["2026-12-16", "2026-12-17"])
+  assert.deepEqual(data.stores[0].days, [
+    { date: "2026-12-16", sales: 100, budget: null },
+    { date: "2026-12-17", sales: 0, budget: 50 },
+  ])
+  assert.equal(data.stores[0].has_data, true)
+  assert.equal(data.stores[1].has_data, false)
+})
+
+test("ダッシュボードの共有リンク: ハッシュだけ保存・2週間・週報とは別の表、期限切れや取り消しは開けない", async () => {
+  assert.equal(SALES_DASHBOARD_SHARE_TTL_DAYS, 14)
+  const db = fakeDashboardDb()
+  const now = new Date("2026-12-21T00:00:00Z")
+  const issued = await issueSalesDashboardShareLink(db, { groupId: 52, now })
+  assert.equal(issued.expiresAt, "2027-01-04T00:00:00.000Z")
+  assert.ok(!JSON.stringify(db.rows).includes(issued.token))
+  assert.deepEqual(await resolveSalesDashboardShareLink(db, issued.token, now), { groupId: 52, expiresAt: "2027-01-04T00:00:00.000Z" })
+  assert.equal(await resolveSalesDashboardShareLink(db, issued.token, new Date("2027-01-04T00:00:00Z")), null)
+  assert.equal(await resolveSalesDashboardShareLink(db, "nope", now), null)
+  db.rows[0].revoked_at = "2026-12-22T00:00:00Z"
+  assert.equal(await resolveSalesDashboardShareLink(db, issued.token, now), null)
+
+  const url = salesDashboardSharePageUrl(issued.token, 52)
+  assert.equal(url, `${SALES_DASHBOARD_PAGE_BASE}?group_id=52#k=${issued.token}`)
+  const card = buildSalesDashboardCard(url, issued.expiresAt)
+  assert.match(card.text, /日次売上ダッシュボード/)
+  assert.ok(!card.text.includes(issued.token))
+  assert.equal(card.cards[0].action?.url, url)
+  assert.match(String(card.cards[0].header?.subtitle), /1\/4までログインなしで開けます/)
+  assert.equal(salesDashboardDedupeKey("2026-12-21"), "sales-dashboard:2026-12-21")
+})
+
+test("ダッシュボード: migration・admin-api・cron・ページのつながり", async () => {
+  const migration = await read("supabase/migrations/20261221030000_sales_dashboard_share_links.sql")
+  assert.match(migration, /create table if not exists public\.sales_dashboard_share_links/)
+  assert.match(migration, /enable row level security/)
+  assert.match(migration, /revoke all on table public\.sales_dashboard_share_links from public, anon, authenticated/)
+  assert.doesNotMatch(migration, /cron\.(un)?schedule/)
+
+  const api = await read("supabase/functions/admin-api/index.ts")
+  assert.match(api, /req\.method === "POST" && path === "\/chat-sales-dashboard-shared"/)
+  assert.match(api, /resolveSalesDashboardShareLink\(supabase, record\.key\)/)
+  assert.match(api, /findSalesWeeklyRoom\(supabase, link\.groupId\)/)
+
+  const cron = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
+  assert.match(cron, /if \(body\.dashboard === true\) return await runDashboard\(supabase, body\)/)
+  assert.match(cron, /issueSalesDashboardShareLink/)
+
+  const page = await read("public/mtalk_sales_dashboard.html")
+  assert.match(page, /\/chat-sales-dashboard-shared/)
+  assert.match(page, /name="referrer" content="no-referrer"/)
+  assert.doesNotMatch(page, /supabase-2\.\d+\.\d+\.min\.js/)
+  assert.match(page, /data-mode="day"[\s\S]*data-mode="month"[\s\S]*data-mode="range"/)
+})

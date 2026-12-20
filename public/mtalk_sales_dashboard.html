@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://hocbnifuactbvmyjraxy.supabase.co; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+  <title>日次売上ダッシュボード</title>
+  <link rel="icon" type="image/svg+xml" href="icons/chat-logo-v3.svg">
+  <!--
+    全店舗売上の日次売上ダッシュボード（M-talk「全店舗売上 週報」ルームのカードから開く）。
+    - データは admin-api POST /chat-sales-dashboard-shared（#k=鍵、期限2週間、発行したルームだけ）。業務テーブルへ直接は触れない。
+    - 鍵はフラグメントに入れ、POST の本文で送る（URL のクエリやサーバーのログに載せない）。
+    - 開くたび・切り替えるたびに読み直すので、毎日の更新が反映される。
+    - 0円・データ欠けの店は並べるだけで、原因は推測しない。
+  -->
+  <style>
+    :root {
+      --bg: #0d0f14; --bg2: #12151c; --card: #181c25; --card2: #1f2430;
+      --line: rgba(255,255,255,.08); --text: #f3f4f7; --muted: #9aa1b2; --faint: #6b7285;
+      --accent: #5b9dff; --accent-soft: rgba(91,157,255,.16);
+      --good: #34d399; --good-soft: rgba(52,211,153,.15);
+      --bad: #ff6b6b; --bad-soft: rgba(255,107,107,.15);
+      --warn: #fbbf24; --warn-soft: rgba(251,191,36,.14);
+      --radius: 16px; color-scheme: dark;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      font-size: 14px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+      padding-bottom: calc(40px + env(safe-area-inset-bottom));
+    }
+    .num { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+    .top {
+      position: sticky; top: 0; z-index: 20;
+      background: linear-gradient(180deg, rgba(13,15,20,.96), rgba(13,15,20,.88));
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top);
+    }
+    .top-inner { padding: 10px 16px; max-width: 980px; margin: 0 auto; }
+    .eyebrow { font-size: 11px; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
+    .title { font-size: 17px; font-weight: 800; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; }
+    .seg { display: inline-flex; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+    .seg button { border: 0; background: transparent; color: var(--muted); font-size: 13px; padding: 6px 14px; border-radius: 8px; cursor: pointer; }
+    .seg button.active { background: var(--card2); color: var(--text); font-weight: 700; }
+    .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pick input {
+      background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+      padding: 6px 8px; font-size: 14px; font-family: inherit; min-width: 0;
+    }
+    .pick .sep { color: var(--muted); }
+    .icon-btn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+    .icon-btn:disabled { opacity: .4; cursor: default; }
+    .period { font-size: 18px; font-weight: 800; margin-top: 8px; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .note { border-radius: 12px; padding: 12px 14px; margin: 14px 0; font-size: 13px; }
+    .note.error { background: var(--bad-soft); color: #ffd1d1; }
+    .note.info { background: var(--accent-soft); }
+    .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    @media (min-width: 760px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .kpi { background: linear-gradient(160deg, var(--card2), var(--card)); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .value { font-size: 22px; font-weight: 800; margin-top: 2px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .up { color: var(--good); } .down { color: var(--bad); } .flat { color: var(--muted); }
+    .section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
+    .section h2 { font-size: 15px; margin: 0 0 4px; }
+    .section .hint { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+    .chart-box { position: relative; height: 260px; }
+    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 6px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; border-top: 0; }
+    th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
+    tr.total td { font-weight: 800; border-top: 2px solid var(--line); }
+    .foot { font-size: 12px; color: var(--muted); margin-top: 16px; }
+    .skeleton { height: 120px; border-radius: var(--radius); background: linear-gradient(90deg, var(--card), var(--card2), var(--card)); background-size: 200% 100%; animation: shimmer 1.2s infinite; margin-top: 14px; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="eyebrow">全店舗売上</div>
+      <div class="title">日次売上ダッシュボード</div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="controls">
+      <div class="seg" role="tablist" aria-label="表示の切り替え">
+        <button type="button" data-mode="day" class="active">日</button>
+        <button type="button" data-mode="month">月</button>
+        <button type="button" data-mode="range">期間</button>
+      </div>
+      <div class="pick" id="pickDay">
+        <button type="button" class="icon-btn" id="dayPrev" aria-label="前の日">‹</button>
+        <input type="date" id="dayInput" aria-label="日付">
+        <button type="button" class="icon-btn" id="dayNext" aria-label="次の日">›</button>
+      </div>
+      <div class="pick hidden" id="pickMonth">
+        <button type="button" class="icon-btn" id="monthPrev" aria-label="前の月">‹</button>
+        <input type="month" id="monthInput" aria-label="月">
+        <button type="button" class="icon-btn" id="monthNext" aria-label="次の月">›</button>
+      </div>
+      <div class="pick hidden" id="pickRange">
+        <input type="date" id="rangeFrom" aria-label="開始日"><span class="sep">〜</span><input type="date" id="rangeTo" aria-label="終了日">
+        <button type="button" class="icon-btn" id="rangeApply">表示</button>
+      </div>
+    </div>
+    <div class="period" id="periodLabel"></div>
+    <div class="meta" id="periodMeta"></div>
+    <div class="note error hidden" id="errorNote" role="alert"></div>
+    <div id="loading"><div class="skeleton"></div><div class="skeleton"></div></div>
+    <div id="content" class="hidden">
+      <div class="kpis" id="kpis"></div>
+      <section class="section" id="trendSection">
+        <h2 id="trendTitle">日ごとの売上と予算</h2>
+        <p class="hint" id="trendHint">全店の合計です。</p>
+        <div class="chart-box"><canvas id="trendChart"></canvas></div>
+      </section>
+      <section class="section">
+        <h2>店舗別</h2>
+        <p class="hint" id="storeHint">売上の多い順です。</p>
+        <div class="table-scroll"><table id="storeTable"></table></div>
+      </section>
+      <div class="note info hidden" id="missingNote"></div>
+      <p class="foot" id="footNote"></p>
+    </div>
+  </main>
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="pages-config.js"></script>
+  <script>
+    'use strict';
+    const CONFIG = window.LINE_REPORT_PAGES || {};
+    const SUPABASE_URL = CONFIG.PROJECT_URL || 'https://hocbnifuactbvmyjraxy.supabase.co';
+    const SUPABASE_ANON_KEY = CONFIG.RECEIPT_ADMIN_ANON_KEY || '';
+    const $ = (id) => document.getElementById(id);
+    const shareKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '') || [''])[0];
+    const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+    const MAX_DAYS = 93;
+    let mode = 'day';
+    let today = '';
+    let latestDate = '';
+    let expiresAt = '';
+    let loadSeq = 0;
+    let chart = null;
+
+    // ---------- 日付 ----------
+    function addDays(iso, n) {
+      const d = new Date(iso + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    }
+    function daysBetween(from, to) {
+      return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1;
+    }
+    function monthEnd(ym) {
+      const [y, m] = ym.split('-').map(Number);
+      return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    }
+    function addMonths(ym, n) {
+      const [y, m] = ym.split('-').map(Number);
+      const d = new Date(Date.UTC(y, m - 1 + n, 1));
+      return d.toISOString().slice(0, 7);
+    }
+    function md(iso) {
+      const d = new Date(iso + 'T00:00:00Z');
+      return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '（' + WEEKDAYS[d.getUTCDay()] + '）';
+    }
+    function mdShort(iso) {
+      const d = new Date(iso + 'T00:00:00Z');
+      return (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+    }
+    function jpDate(iso) {
+      const d = new Date(iso + 'T00:00:00Z');
+      return d.getUTCFullYear() + '年' + (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日（' + WEEKDAYS[d.getUTCDay()] + '）';
+    }
+
+    // ---------- 数字 ----------
+    function yen(n) { return '¥' + Math.round(n).toLocaleString('ja-JP'); }
+    function pct(a, b) { return b > 0 ? (a / b * 100).toFixed(1) + '%' : '—'; }
+    function change(a, b) {
+      if (!(b > 0)) return { text: '—', cls: 'flat' };
+      const v = (a - b) / b * 100;
+      return { text: (v >= 0 ? '+' : '') + v.toFixed(1) + '%', cls: v > 0.05 ? 'up' : (v < -0.05 ? 'down' : 'flat') };
+    }
+    function esc(value) {
+      return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // ---------- 読み込み ----------
+    function apiUrl(path) {
+      return CONFIG.adminApiUrl ? CONFIG.adminApiUrl(path) : (SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/admin-api' + path);
+    }
+    async function fetchRange(from, to) {
+      const body = { key: shareKey };
+      if (from && to) { body.from = from; body.to = to; }
+      const response = await fetch(apiUrl('/chat-sales-dashboard-shared'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY },
+        body: JSON.stringify(body),
+        cache: 'no-store'
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof result.error === 'string' && result.error ? result.error : ('読み込みに失敗しました（HTTP ' + response.status + '）'));
+      }
+      return result;
+    }
+    function showError(message) {
+      $('errorNote').textContent = message;
+      $('errorNote').classList.remove('hidden');
+      $('loading').classList.add('hidden');
+    }
+    function startLoading() {
+      $('errorNote').classList.add('hidden');
+      $('loading').classList.remove('hidden');
+      $('content').classList.add('hidden');
+    }
+
+    // ---------- 集計 ----------
+    // 期間内に売上データのある店だけを数える。予算は、データのある最後の日までの分だけを足す（先の日の予算で比率が下がらないように）。
+    function summarize(data, from, to) {
+      const dates = data.dates.filter((d) => d >= from && d <= to);
+      let lastDataDate = '';
+      for (const s of data.stores) for (const d of s.days) if (d.sales != null && d.date >= from && d.date <= to && d.date > lastDataDate) lastDataDate = d.date;
+      const budgetDates = new Set(dates.filter((d) => lastDataDate && d <= lastDataDate));
+      const stores = [];
+      const missing = [];
+      for (const s of data.stores) {
+        const days = s.days.filter((d) => d.date >= from && d.date <= to);
+        const hasData = days.some((d) => d.sales != null);
+        if (!hasData) { missing.push(s.name); continue; }
+        let sales = 0; let budget = 0; let budgetDays = 0; let dataDays = 0;
+        for (const d of days) {
+          if (d.sales != null) { sales += d.sales; dataDays++; }
+          if (d.budget != null && budgetDates.has(d.date)) { budget += d.budget; budgetDays++; }
+        }
+        stores.push({ key: s.key, name: s.name, sales, budget: budgetDays ? budget : null, dataDays });
+      }
+      stores.sort((a, b) => b.sales - a.sales);
+      const total = stores.reduce((a, s) => a + s.sales, 0);
+      const budgetTotal = stores.reduce((a, s) => a + (s.budget || 0), 0);
+      const byDate = dates.map((date) => {
+        let sales = 0; let budget = 0; let any = false;
+        for (const s of data.stores) {
+          if (!stores.some((x) => x.key === s.key)) continue;
+          const d = s.days.find((x) => x.date === date);
+          if (!d) continue;
+          if (d.sales != null) { sales += d.sales; any = true; }
+          if (d.budget != null) budget += d.budget;
+        }
+        return { date, sales: any ? sales : null, budget };
+      });
+      return { from, to, stores, missing, total, budgetTotal, lastDataDate, byDate };
+    }
+    function storeSales(data, key, date) {
+      const s = data.stores.find((x) => x.key === key);
+      const d = s ? s.days.find((x) => x.date === date) : null;
+      return d && d.sales != null ? d.sales : null;
+    }
+
+    // ---------- 表示 ----------
+    function kpi(label, value, sub, cls) {
+      return '<div class="kpi"><div class="label">' + esc(label) + '</div><div class="value num ' + (cls || '') + '">' + esc(value) + '</div>' +
+        (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+    }
+    function renderTrend(sum, show) {
+      $('trendSection').classList.toggle('hidden', !show);
+      if (!show) return;
+      const labels = sum.byDate.map((d) => mdShort(d.date));
+      const sales = sum.byDate.map((d) => d.sales);
+      const budget = sum.byDate.map((d) => d.budget || null);
+      if (!window.Chart) return;
+      if (chart) chart.destroy();
+      chart = new window.Chart($('trendChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { type: 'bar', label: '売上', data: sales, backgroundColor: 'rgba(91,157,255,.75)', borderRadius: 4 },
+            { type: 'line', label: '予算', data: budget, borderColor: '#fbbf24', backgroundColor: '#fbbf24', pointRadius: 0, borderWidth: 2, tension: .2 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+          plugins: {
+            legend: { labels: { color: '#9aa1b2' } },
+            tooltip: { callbacks: { label: (c) => c.dataset.label + ' ' + (c.parsed.y == null ? 'データなし' : yen(c.parsed.y)) } }
+          },
+          scales: {
+            x: { ticks: { color: '#9aa1b2', maxRotation: 0, autoSkip: true }, grid: { display: false } },
+            y: { ticks: { color: '#9aa1b2', callback: (v) => (v / 10000).toLocaleString('ja-JP') + '万' }, grid: { color: 'rgba(255,255,255,.06)' } }
+          }
+        }
+      });
+    }
+    function renderDay(data, day) {
+      const sum = summarize(data, day, day);
+      const prev = addDays(day, -1);
+      const prevTotal = sum.stores.reduce((a, s) => a + (storeSales(data, s.key, prev) || 0), 0);
+      const ch = change(sum.total, prevTotal);
+      $('periodLabel').textContent = jpDate(day);
+      $('periodMeta').textContent = sum.stores.length + '店舗のデータ';
+      $('kpis').innerHTML =
+        kpi('売上合計', yen(sum.total), '') +
+        kpi('日別予算', sum.budgetTotal ? yen(sum.budgetTotal) : '—', '') +
+        kpi('予算比', pct(sum.total, sum.budgetTotal), sum.budgetTotal ? '差 ' + (sum.total - sum.budgetTotal >= 0 ? '+' : '−') + yen(Math.abs(sum.total - sum.budgetTotal)) : '', sum.budgetTotal && sum.total >= sum.budgetTotal ? 'up' : 'down') +
+        kpi('前日比', ch.text, prevTotal ? md(prev) + ' ' + yen(prevTotal) : md(prev) + ' はデータなし', ch.cls);
+      renderTrend(sum, false);
+      const rows = sum.stores.map((s) => {
+        const p = storeSales(data, s.key, prev);
+        const c = p == null ? { text: '—', cls: 'flat' } : change(s.sales, p);
+        return '<tr><td>' + esc(s.name) + '</td><td class="num">' + yen(s.sales) + '</td><td class="num">' + (s.budget != null ? yen(s.budget) : '—') +
+          '</td><td class="num">' + (s.budget != null ? pct(s.sales, s.budget) : '—') + '</td><td class="num ' + c.cls + '">' + c.text + '</td></tr>';
+      }).join('');
+      $('storeTable').innerHTML = '<thead><tr><th>店舗</th><th>売上</th><th>日別予算</th><th>予算比</th><th>前日比</th></tr></thead><tbody>' + rows +
+        '<tr class="total"><td>合計</td><td class="num">' + yen(sum.total) + '</td><td class="num">' + (sum.budgetTotal ? yen(sum.budgetTotal) : '—') +
+        '</td><td class="num">' + pct(sum.total, sum.budgetTotal) + '</td><td class="num ' + ch.cls + '">' + ch.text + '</td></tr></tbody>';
+      $('storeHint').textContent = '売上の多い順です。前日は ' + md(prev) + '。';
+      renderMissing(sum);
+    }
+    function renderSpan(data, from, to, label) {
+      const sum = summarize(data, from, to);
+      const days = sum.byDate.filter((d) => d.sales != null).length;
+      $('periodLabel').textContent = label;
+      $('periodMeta').textContent = sum.stores.length + '店舗のデータ・' + (sum.lastDataDate ? md(sum.lastDataDate) + 'まで' : 'データなし');
+      const avg = days ? sum.total / days : 0;
+      $('kpis').innerHTML =
+        kpi('売上合計', yen(sum.total), days + '日分') +
+        kpi('予算', sum.budgetTotal ? yen(sum.budgetTotal) : '—', sum.lastDataDate ? md(sum.lastDataDate) + 'までの分' : '') +
+        kpi('予算比', pct(sum.total, sum.budgetTotal), sum.budgetTotal ? '差 ' + (sum.total - sum.budgetTotal >= 0 ? '+' : '−') + yen(Math.abs(sum.total - sum.budgetTotal)) : '', sum.budgetTotal && sum.total >= sum.budgetTotal ? 'up' : 'down') +
+        kpi('1日平均', days ? yen(avg) : '—', '');
+      renderTrend(sum, true);
+      const rows = sum.stores.map((s) => '<tr><td>' + esc(s.name) + '</td><td class="num">' + yen(s.sales) + '</td><td class="num">' + (s.budget != null ? yen(s.budget) : '—') +
+        '</td><td class="num">' + (s.budget != null ? pct(s.sales, s.budget) : '—') + '</td><td class="num">' + s.dataDays + '日</td></tr>').join('');
+      $('storeTable').innerHTML = '<thead><tr><th>店舗</th><th>売上</th><th>予算</th><th>予算比</th><th>データ</th></tr></thead><tbody>' + rows +
+        '<tr class="total"><td>合計</td><td class="num">' + yen(sum.total) + '</td><td class="num">' + (sum.budgetTotal ? yen(sum.budgetTotal) : '—') +
+        '</td><td class="num">' + pct(sum.total, sum.budgetTotal) + '</td><td class="num">' + days + '日</td></tr></tbody>';
+      $('storeHint').textContent = '売上の多い順です。予算はデータのある最後の日までの分です。';
+      renderMissing(sum);
+    }
+    function renderMissing(sum) {
+      const el = $('missingNote');
+      if (!sum.missing.length) { el.classList.add('hidden'); return; }
+      el.textContent = 'この期間のデータが入っていない店（表に含めていません）：' + sum.missing.join('、');
+      el.classList.remove('hidden');
+    }
+    function renderFoot() {
+      const until = expiresAt ? new Date(Date.parse(expiresAt) + 9 * 3600000) : null;
+      $('footNote').textContent = '金額は税込の総売上。開くたびに最新の数字を読み込みます。' +
+        (until ? 'このリンクは ' + (until.getUTCMonth() + 1) + '/' + until.getUTCDate() + ' まで見られます。' : '');
+    }
+
+    // ---------- 切り替え ----------
+    function setMode(next) {
+      mode = next;
+      document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+      $('pickDay').classList.toggle('hidden', mode !== 'day');
+      $('pickMonth').classList.toggle('hidden', mode !== 'month');
+      $('pickRange').classList.toggle('hidden', mode !== 'range');
+      show();
+    }
+    async function show() {
+      const seq = ++loadSeq;
+      startLoading();
+      try {
+        if (mode === 'day') {
+          const day = $('dayInput').value || latestDate;
+          if (!day || day > today) throw new Error('日付を選んでください。');
+          const data = await fetchRange(addDays(day, -1), day);
+          if (seq !== loadSeq) return;
+          renderDay(data, day);
+          $('dayNext').disabled = addDays(day, 1) > today;
+        } else if (mode === 'month') {
+          const ym = $('monthInput').value || latestDate.slice(0, 7);
+          const from = ym + '-01';
+          if (from > today) throw new Error('まだ始まっていない月です。');
+          const end = monthEnd(ym);
+          const to = end > today ? today : end;
+          const data = await fetchRange(from, to);
+          if (seq !== loadSeq) return;
+          const [y, m] = ym.split('-').map(Number);
+          renderSpan(data, from, to, y + '年' + m + '月');
+          $('monthNext').disabled = addMonths(ym, 1) + '-01' > today;
+        } else {
+          const from = $('rangeFrom').value;
+          const to = $('rangeTo').value;
+          if (!from || !to) throw new Error('開始日と終了日を選んでください。');
+          if (from > to) throw new Error('開始日は終了日より前にしてください。');
+          if (to > today) throw new Error('終了日は今日までにしてください。');
+          if (daysBetween(from, to) > MAX_DAYS) throw new Error('期間は' + MAX_DAYS + '日までにしてください。');
+          const data = await fetchRange(from, to);
+          if (seq !== loadSeq) return;
+          renderSpan(data, from, to, md(from) + '〜' + md(to));
+        }
+        $('loading').classList.add('hidden');
+        $('content').classList.remove('hidden');
+        renderFoot();
+      } catch (error) {
+        if (seq !== loadSeq) return;
+        showError(error.message || '読み込みに失敗しました。');
+      }
+    }
+
+    async function init() {
+      if (!shareKey) {
+        showError('このリンクは無効です。M-talk のカードからもう一度開いてください。');
+        return;
+      }
+      try {
+        // 期間を指定しない読み込み＝昨日の月の1日〜昨日。いちばん新しいデータの日を既定にする。
+        const first = await fetchRange();
+        today = first.today_jst;
+        expiresAt = first.expires_at || '';
+        latestDate = '';
+        for (const s of first.stores) for (const d of s.days) if (d.sales != null && d.date > latestDate) latestDate = d.date;
+        if (!latestDate) latestDate = first.to;
+        $('dayInput').value = latestDate;
+        $('dayInput').max = today;
+        $('monthInput').value = latestDate.slice(0, 7);
+        $('monthInput').max = today.slice(0, 7);
+        $('rangeFrom').value = latestDate.slice(0, 7) + '-01';
+        $('rangeTo').value = latestDate;
+        $('rangeFrom').max = today;
+        $('rangeTo').max = today;
+      } catch (error) {
+        showError(error.message || '読み込みに失敗しました。');
+        return;
+      }
+      document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+      $('dayInput').addEventListener('change', show);
+      $('dayPrev').addEventListener('click', () => { $('dayInput').value = addDays($('dayInput').value || latestDate, -1); show(); });
+      $('dayNext').addEventListener('click', () => { $('dayInput').value = addDays($('dayInput').value || latestDate, 1); show(); });
+      $('monthInput').addEventListener('change', show);
+      $('monthPrev').addEventListener('click', () => { $('monthInput').value = addMonths($('monthInput').value || latestDate.slice(0, 7), -1); show(); });
+      $('monthNext').addEventListener('click', () => { $('monthInput').value = addMonths($('monthInput').value || latestDate.slice(0, 7), 1); show(); });
+      $('rangeApply').addEventListener('click', show);
+      show();
+    }
+    init();
+  </script>
+</body>
+</html>
