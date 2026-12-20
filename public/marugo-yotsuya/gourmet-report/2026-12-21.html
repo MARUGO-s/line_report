@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>マルゴ四谷 グルメサイト週次レポート（2026-12-21）</title>
+<style>
+    :root {
+      --bg: #f6f3ee;
+      --paper: #fffdf9;
+      --ink: #1c1916;
+      --muted: #5c564e;
+      --line: #e4ddd3;
+      --line-strong: #cfc6b8;
+      --accent: #8b1e2d;
+      --accent-soft: #f3e6e7;
+      --info: #1f4b63;
+      --info-bg: #eef5f8;
+      --danger: #9b1c1c;
+      --danger-bg: #fdecec;
+      --warning: #8a5a12;
+      --warning-bg: #f8f0de;
+      --pro: #1f5a3a;
+      --pro-bg: #eaf5ee;
+      --con: #8a3a1a;
+      --con-bg: #f8eee8;
+      --chart: #2c5f7a;
+      --chart-emphasis: #8b1e2d;
+      --chart-rest: #8aa4b3;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(28, 25, 22, 0.06), 0 8px 24px rgba(28, 25, 22, 0.05);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", YuGothic, "Meiryo", sans-serif;
+      font-size: 16px;
+      line-height: 1.8;
+      letter-spacing: 0.01em;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    header.hero {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 36px 36px 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.4;
+      margin: 0 0 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .summary {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    nav.toc {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 36px;
+    }
+    nav.toc h2 {
+      font-size: 13px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    nav.toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      columns: 2;
+      gap: 0 24px;
+    }
+    nav.toc li { break-inside: avoid; }
+    nav.toc a {
+      display: block;
+      padding: 4px 0;
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    nav.toc a:hover { color: var(--accent); border-bottom-color: var(--line); }
+    nav.toc span.num {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    section.block {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 28px 32px 32px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+    }
+    section.block > h2 {
+      font-size: 20px;
+      margin: 0 0 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      font-size: 16px;
+      margin: 22px 0 10px;
+    }
+    p { margin: 0 0 14px; }
+    p:last-child { margin-bottom: 0; }
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: -6px 0 16px;
+    }
+    .callout {
+      background: var(--info-bg);
+      border-left: 4px solid var(--info);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 18px;
+      margin: 0 0 16px;
+    }
+    .callout .lead {
+      font-weight: 700;
+      color: var(--info);
+      margin: 0 0 6px;
+    }
+    .callout p { margin: 0; }
+    dl.props {
+      margin: 16px 0 0;
+      border-top: 1px solid var(--line);
+    }
+    dl.props > div {
+      display: grid;
+      grid-template-columns: 7.5em 1fr;
+      gap: 8px 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    dl.props dt {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    dl.props dd { margin: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 10px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr:hover td { background: #faf7f2; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      line-height: 1.6;
+    }
+    .badge.high { background: var(--danger-bg); color: var(--danger); }
+    .badge.mid, .badge.low { background: var(--warning-bg); color: var(--warning); }
+    .chart-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 18px 10px;
+      margin: 16px 0;
+      background: #fff;
+    }
+    .chart-card .chart-label {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0 0 12px;
+      color: var(--muted);
+    }
+    .hbar {
+      display: grid;
+      grid-template-columns: 6.5em 1fr 3em;
+      gap: 6px 10px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .hbar .name { color: var(--ink); text-align: right; }
+    .hbar .track {
+      height: 14px;
+      background: #efeae3;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hbar .fill {
+      height: 100%;
+      background: var(--chart);
+      border-radius: 999px;
+    }
+    .hbar.emphasis .fill { background: var(--chart-emphasis); }
+    .hbar .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+    .axis-note { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+    .cols {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      height: 180px;
+      padding: 8px 8px 0;
+      border-bottom: 1px solid var(--line-strong);
+    }
+    .col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      height: 100%;
+      min-width: 0;
+    }
+    .col .bar-wrap {
+      width: 100%;
+      max-width: 48px;
+      height: 140px;
+      display: flex;
+      align-items: flex-end;
+    }
+    .col .bar {
+      width: 100%;
+      background: var(--chart);
+      border-radius: 6px 6px 0 0;
+      min-height: 2px;
+    }
+    .col .cval {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
+    .col .clabel {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    blockquote.quote {
+      margin: 16px 0;
+      padding: 14px 18px 14px 20px;
+      border-left: 3px solid var(--accent);
+      background: #fbf8f4;
+      border-radius: 0 10px 10px 0;
+    }
+    blockquote.quote p { margin: 0 0 8px; }
+    blockquote.quote footer {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    ul.procon, ol.steps, ol.ops {
+      margin: 8px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    ul.procon li, ol.steps li, ol.ops li {
+      position: relative;
+      padding: 8px 0 8px 28px;
+    }
+    ul.pro.procon li::before, ul.con.procon li::before {
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 18px;
+    }
+    ul.pro.procon li::before { content: "+"; background: var(--pro-bg); color: var(--pro); }
+    ul.con.procon li::before { content: "−"; background: var(--con-bg); color: var(--con); }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 8px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card.pro { background: var(--pro-bg); border-color: #d5e8db; }
+    .card.con { background: var(--con-bg); border-color: #eddcd3; }
+    .card h3 { margin: 0 0 8px; }
+    ol.steps { counter-reset: step; }
+    ol.steps li { padding-left: 42px; margin-bottom: 10px; }
+    ol.steps li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 26px;
+    }
+    ol.steps .stitle { font-weight: 700; display: block; }
+    ol.steps .sdetail { color: var(--muted); font-size: 14.5px; }
+    ol.ops { counter-reset: op; }
+    ol.ops li { padding-left: 36px; margin-bottom: 8px; }
+    ol.ops li::before {
+      counter-increment: op;
+      content: counter(op) ".";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      color: var(--muted);
+      font-weight: 700;
+      width: 24px;
+    }
+    .sources {
+      display: grid;
+      gap: 8px;
+    }
+    .sources a {
+      display: block;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      background: #fff;
+    }
+    .sources a:hover { border-color: var(--accent); }
+    .sources .site {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sources .title { font-weight: 700; }
+    a.ext { color: var(--info); word-break: break-all; }
+    td a.ext { font-size: 12.5px; }
+    footer.note {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .top-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .top-link:hover { color: var(--accent); }
+    @media (max-width: 720px) {
+      header.hero, section.block { padding: 22px 18px; }
+      nav.toc ol { columns: 1; }
+      .split { grid-template-columns: 1fr; }
+      dl.props > div { grid-template-columns: 1fr; gap: 2px; }
+      table { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: #fff; }
+      .page { padding: 0; max-width: none; }
+      header.hero, section.block, nav.toc {
+        box-shadow: none;
+        border-color: #ddd;
+        break-inside: avoid;
+      }
+      a.ext { color: inherit; }
+    }
+    .delta { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    .delta.up { background: var(--pro-bg); color: var(--pro); }
+    .delta.flat { background: #efeae3; color: var(--muted); }
+    .delta.down { background: var(--con-bg); color: var(--con); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 8px 0 16px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 12px; background: #fff; }
+    .kpi .k { font-size: 12px; color: var(--muted); font-weight: 700; display: block; }
+    .kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; display: block; }
+    .kpi .d { font-size: 12px; color: var(--muted); }
+    @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+      th:first-child, td:first-child { min-width: 7.5em; white-space: nowrap; }
+    @media (max-width: 640px) { th:first-child, td:first-child { white-space: normal; min-width: 5em; } }
+  
+    .pending { border: 2px dashed var(--warning); background: var(--warning-bg); border-radius: 12px; padding: 14px 18px; margin: 12px 0 16px; }
+    .pending .lead { font-weight: 700; color: var(--warning); margin: 0 0 6px; }
+    .pending ul { margin: 6px 0 0 1.2em; padding: 0; }
+    .badge.pend { background: var(--warning-bg); color: var(--warning); border: 1px dashed var(--warning); }
+    .badge.new { background: var(--info-bg); color: var(--info); }
+    .badge.same { background: #efeae3; color: var(--muted); }
+    .badge.fix { background: var(--pro-bg); color: var(--pro); }
+    td.wide { overflow-wrap: anywhere; word-break: break-word; }
+    section.block { overflow-x: auto; }
+    table { max-width: 100%; }
+
+    figure.shot { margin: 16px 0 20px; }
+    figure.shot img {
+      width: 100%;
+      max-width: 720px;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      display: block;
+      background: #fff;
+    }
+    figure.shot figcaption {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <p class="eyebrow">WEEKLY GOURMET &amp; SNS REPORT / 2026-12-21</p>
+  <h1>マルゴ四谷 週次レポート</h1>
+  <p class="lead">食べログ3.46（-0.01）・保存20,992人（+130）。公式の期限切れ注記は解消、ぐるなび年末年始とホットペッパー席数が要修正。</p>
+  <dl class="meta"><div><dt>対象店舗</dt><dd>マルゴ四谷（MARUGO YOTSUYA）</dd></div><div><dt>調査日</dt><dd>2026年12月21日（月）08:38〜08:41 JST</dd></div><div><dt>前回比較</dt><dd>2026年12月14日レポート比</dd></div><div><dt>X調査</dt><dd>X調査v2（直近12か月＋過去・7観点）</dd></div></dl>
+</header>
+<nav class="toc" aria-label="目次">
+  <h2>目次</h2>
+  <ol><li><a href="#summary"><span class="num">01</span>調査の要点</a></li><li><a href="#wow"><span class="num">02</span>前回からの変化</a></li><li><a href="#identity"><span class="num">03</span>店舗の確認</a></li><li><a href="#ratings"><span class="num">04</span>サイト横断の評価</a></li><li><a href="#tabelog"><span class="num">05</span>食べログの詳細</a></li><li><a href="#sites"><span class="num">06</span>各サイトの掲載内容</a></li><li><a href="#consistency"><span class="num">07</span>掲載内容の整合性</a></li><li><a href="#listing-check"><span class="num">08</span>掲載内容チェック</a></li><li><a href="#reviews"><span class="num">09</span>口コミの傾向</a></li><li><a href="#xposts"><span class="num">10</span>X上の言及</a></li><li><a href="#xpast"><span class="num">11</span>Xの過去比較</a></li><li><a href="#instagram"><span class="num">12</span>Instagram（公式）</a></li><li><a href="#proscons"><span class="num">13</span>強みと課題</a></li><li><a href="#recs"><span class="num">14</span>改善提案</a></li><li><a href="#gaps"><span class="num">15</span>取得不可・要確認</a></li><li><a href="#sources"><span class="num">16</span>主な出典</a></li></ol>
+</nav>
+<main>
+<section id="summary"><h2>調査の要点</h2>
+<div class="kpis"><div class="kpi"><span class="k">食べログ総合</span><span class="v">3.46</span><span class="d">前回 3.47（-0.01）／口コミ 425人（+3）</span></div><div class="kpi"><span class="k">食べログ保存数</span><span class="v">20,992</span><span class="d">前回 20,862（+130）／写真 1,226枚</span></div><div class="kpi"><span class="k">Googleマップ</span><span class="v">3.7</span><span class="d">口コミ 137件（今回ブラウザ取得）</span></div><div class="kpi"><span class="k">Instagram公式</span><span class="v">1,076</span><span class="d">投稿 1,054件／最新 2026/12/03</span></div></div><p>マルゴ四谷（東京都新宿区四谷1-6-1 コモレ四谷1F、TEL 03-6273-2532）の2026年12月21日時点の週次レポートです。前回（2026年12月14日）と比べ、食べログ総合は3.47→3.46（-0.01）とわずかに低下しましたが、口コミは422人→425人（+3人）、保存数は20,862人→20,992人（+130人）と順調に増加しています。</p><p>掲載面では大きな前進がありました。前回「高」で指摘していた公式サイトのランチメニュー期限切れ注記（「※12月10日まで」）が削除され、さらに食べログ・ホットペッパーグルメ・ぐるなびへの予約導線リンクとInstagram/Facebook案内が追加されました。一方で、ホットペッパーの席数（37席・貸切不可）、ぐるなびの2025年年末年始表記、ランチコース品数・テラス席プランの表記揺れは未解消のまま残っています。</p><p>今回から【X調査v2】として直近12か月（2025-12-21〜2026-12-20 UTC）と過去（2025-12-21 UTC以前）の両期間を定額X検索で網羅調査しました。直近12か月は5件（うち一般客実体験2件、著名人紹介1件、プレスリリース1件、訪問リスト1件）で、ランチ・バローロ・蝦夷鹿ローストへの高評価とワインショップ併設の認知が確認できました。</p>
+</section>
+<section id="wow"><h2>前回からの変化</h2>
+<p>前回レポート（2026年12月14日 08:40〜08:50 JST取得）と今回（2026年12月21日 08:38〜08:41 JST取得）の比較です。</p><table><thead><tr><th>項目</th><th class="num">前回（12/14）</th><th class="num">今回（12/21）</th><th>変化</th></tr></thead><tbody>
+<tr><td>食べログ 総合点数</td><td class="num">3.47</td><td class="num">3.46</td><td>-0.01</td></tr>
+<tr><td>食べログ 口コミ人数</td><td class="num">422人</td><td class="num">425人</td><td>+3人</td></tr>
+<tr><td>食べログ 保存人数</td><td class="num">20,862人</td><td class="num">20,992人</td><td>+130人</td></tr>
+<tr><td>食べログ 項目別（味/接客/雰囲気/酒）</td><td class="num">3.56 / 3.47 / 3.69 / 3.71</td><td class="num">3.55 / 3.45 / 3.67 / 3.68</td><td>-0.01 / -0.02 / -0.02 / -0.03</td></tr>
+<tr><td>食べログ 写真枚数</td><td class="num">取得確認済</td><td class="num">1,226枚</td><td>最新値記録</td></tr>
+<tr><td>ホットペッパー 口コミ件数</td><td class="num">205件</td><td class="num">205件</td><td>変化なし</td></tr>
+<tr><td>Retty 口コミ／行った</td><td class="num">未取得（WAF）</td><td class="num">7件（オススメ87%、行った20人）</td><td>今回ブラウザ取得</td></tr>
+<tr><td>Googleマップ 評点／口コミ</td><td class="num">取得不可（reCAPTCHA）</td><td class="num">3.7（137件）</td><td>今回ブラウザ取得</td></tr>
+<tr><td>Instagram（@marugoyotsuya）</td><td class="num">取得不可（ログイン壁）</td><td class="num">フォロワー1,075〜1,076／投稿1,054</td><td>今回未ログイン取得</td></tr>
+<tr><td>公式サイト ランチ期限切れ注記</td><td class="num">「※12月10日まで」残存</td><td class="num">削除・予約導線リンク追加</td><td>解消（改善）</td></tr>
+</tbody></table>
+</section>
+<section id="identity"><h2>店舗の確認</h2>
+<dl class="props"><div><dt>店舗名</dt><dd>マルゴ四谷（MARUGO YOTSUYA）</dd></div><div><dt>住所</dt><dd>東京都新宿区四谷1-6-1 コモレ四谷（CO・MO・RE YOTSUYA）1F</dd></div><div><dt>電話番号</dt><dd>03-6273-2532（ぐるなび予約専用 050-5488-9351）</dd></div><div><dt>最寄駅</dt><dd>JR・東京メトロ 四ツ谷駅 徒歩1〜2分</dd></div><div><dt>姉妹店・混同注意</dt><dd>同施設1Fの「鮨こるり」、新宿三丁目の「マルゴ（1号店）」「マルゴセカンド」「マルゴグランデ」、四谷三丁目の「とらっとりあ まる。（別店）」と区別して集計</dd></div><div><dt>公式・予約</dt><dd><a class="ext" href="https://www.marugo-s.com/yotsuya/">公式サイト</a> ／ <a class="ext" href="https://yoyaku.toreta.in/marugo428">トレタ予約</a> ／ <a class="ext" href="https://www.comoremallyotsuya.jp/shop/marugo">コモレモール公式</a></dd></div><div><dt>取得時刻（JST）</dt><dd>2026年12月21日 08:38〜08:41 JST</dd></div></dl>
+</section>
+<section id="ratings"><h2>サイト横断の評価</h2>
+<table><thead><tr><th>サイト</th><th>評価</th><th>口コミ数</th><th>その他指標</th><th>取得時刻（JST）</th></tr></thead><tbody>
+<tr><td>食べログ</td><td>3.46</td><td>425人</td><td>保存 20,992人／写真 1,226枚</td><td>2026-12-21 08:38</td></tr>
+<tr><td>Googleマップ</td><td>3.7</td><td>137件</td><td>毎日 11:30〜23:00表記</td><td>2026-12-21 08:40</td></tr>
+<tr><td>ホットペッパーグルメ</td><td>表示確認中</td><td>205件</td><td>コース掲載 約13件</td><td>2026-12-21 08:38</td></tr>
+<tr><td>Retty</td><td>オススメ度 87%</td><td>7件</td><td>行った 20人（Excellent 14 / Good 5 / Average 1）</td><td>2026-12-21 08:39</td></tr>
+<tr><td>楽天ぐるなび</td><td>評点表示なし</td><td>—</td><td>総席数58席表記</td><td>2026-12-21 08:38</td></tr>
+<tr><td>ヒトサラ</td><td>評点表示なし</td><td>—</td><td>掲載あり</td><td>2026-12-21 08:38</td></tr>
+<tr><td>一休.com／OZmall／PayPayグルメ／TripAdvisor</td><td>取得不可</td><td>—</td><td>一休は検索未特定、OZmallは503停止中、PayPay・TripAdvisor未確認</td><td>2026-12-21 08:38</td></tr>
+</tbody></table>
+</section>
+<section id="tabelog"><h2>食べログの詳細</h2>
+<div class="chart-card"><p class="chart-label">食べログ 項目別評価（2026-12-21 08:38 JST）</p><div class="hbar emphasis"><span class="name">総合点数</span><div class="track"><div class="fill" style="width:69.2%"></div></div><span class="val">3.46</span></div><div class="hbar"><span class="name">酒・ドリンク</span><div class="track"><div class="fill" style="width:73.6%"></div></div><span class="val">3.68</span></div><div class="hbar"><span class="name">雰囲気</span><div class="track"><div class="fill" style="width:73.4%"></div></div><span class="val">3.67</span></div><div class="hbar"><span class="name">料理・味</span><div class="track"><div class="fill" style="width:71.0%"></div></div><span class="val">3.55</span></div><div class="hbar"><span class="name">サービス</span><div class="track"><div class="fill" style="width:69.0%"></div></div><span class="val">3.45</span></div></div><p>酒・ドリンク（3.68）と雰囲気（3.67）が総合点（3.46）を牽引しており、ワインショップ併設ビストロとしての強みが表れています。前回比では全項目で0.01〜0.03ポイント微減していますが、口コミ数（+3人）・保存数（+130人）は増加傾向を維持しています。</p><ul><li>最新口コミ（2026年12月訪問）：平日12時前にほぼ満席、鴨モモ肉のコンフィにサラダ・スープ・バケット付きでコスパ良好と評価。</li><li>直近口コミ（2026年11月訪問）：開店直後に満席になるランチ人気、テラス席の家族利用、牛フィレランチ・大山どりむね肉のソテーへの好評価。</li></ul>
+</section>
+<section id="sites"><h2>各サイトの掲載内容</h2>
+<table><thead><tr><th>サイト</th><th>営業時間</th><th>定休日</th><th>席数・特徴</th><th>備考</th></tr></thead><tbody>
+<tr><td>公式サイト</td><td class="wide">11:30〜23:00</td><td class="wide">年末年始等</td><td>ワインショップ併設ビストロ</td><td class="wide">12/10期限注記削除・予約リンク追加</td></tr>
+<tr><td>食べログ</td><td class="wide">11:30〜23:00</td><td class="wide">不定休（施設に準ずる）</td><td>カウンター・テーブル・テラス</td><td class="wide">口コミ425人、保存20,992人</td></tr>
+<tr><td>ホットペッパー</td><td class="wide">11:30〜23:00</td><td class="wide">不定休</td><td>37席・貸切不可表記</td><td class="wide">口コミ205件</td></tr>
+<tr><td>楽天ぐるなび</td><td class="wide">月〜日・祝 11:30〜23:00（L.O.22:00 / ドリンク22:30）</td><td class="wide">無（年末年始 2025年12月31日〜2026年1月3日）</td><td>総席数58席</td><td class="wide">2025年の年末年始表記が残存</td></tr>
+<tr><td>Retty</td><td class="wide">11:30〜14:00 / 14:00〜17:00 / 17:00〜23:00</td><td class="wide">不明</td><td>—</td><td class="wide">最新口コミ 2026/11/28</td></tr>
+<tr><td>Googleマップ</td><td class="wide">毎日 11:30〜23:00</td><td class="wide">記載なし</td><td>—</td><td class="wide">評点3.7（137件）</td></tr>
+</tbody></table>
+</section>
+<section id="consistency"><h2>掲載内容の整合性</h2>
+<p>主要媒体間で基本情報（住所・電話番号・11:30〜23:00の通し営業）は概ね一致していますが、席数（ぐるなび58席 vs ホットペッパー37席・貸切不可）、ぐるなびの年末年始（2025年12月31日〜2026年1月3日のまま）、コース品数表記の揺れに不整合が残っています。</p>
+</section>
+<section id="listing-check"><h2>掲載内容チェック</h2>
+<p>社内ガイドに沿って確認しました（取得時刻：2026年12月21日 08:38〜08:41 JST）。</p><h3>前回「高」の追跡</h3><table><thead><tr><th>前回の「高」</th><th>今回の状態</th></tr></thead><tbody>
+<tr><td>公式サイトのランチ期限切れ注記（12月10日まで）</td><td><span class="badge low">解消（注記削除・予約導線追加）</span></td></tr>
+<tr><td>ホットペッパーの席・貸切（37席・貸切不可）</td><td><span class="badge high">未解消</span></td></tr>
+<tr><td>ぐるなびの年末年始（2025年のまま）</td><td><span class="badge high">未解消</span></td></tr>
+<tr><td>ランチコースの品数・テラス席プラン表記揺れ</td><td><span class="badge high">未解消</span></td></tr>
+</tbody></table><h3>(1) 食べログの特長ワード</h3><div class="callout"><p class="lead">登録内容は<strong>未確認</strong>です。</p><p>特長ワードは管理画面専用のため公開ページからは確認できません。ジャンル（イタリアン・ワインバー・カフェ）や最寄駅（四ツ谷駅）との重複を避ける方針は引き続き適用されます。</p></div><h3>(2) 掲載内容チェック一覧</h3><table><thead><tr><th>優先度</th><th>媒体</th><th>項目</th><th>引用（取得時刻）</th><th>問題点</th><th>修正の方向</th></tr></thead><tbody>
+<tr><td><span class="badge high">高</span></td><td>ホットペッパー</td><td>席数・貸切</td><td class="wide">「37席」「貸切不可」（12/21 08:38 JST）</td><td class="wide">継続：ぐるなび（58席）等と乖離し、団体・貸切検討客の機会損失につながる。</td><td class="wide">実態の席数（店内＋テラス）と貸切可否を他媒体と統一する。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>楽天ぐるなび</td><td>年末年始</td><td class="wide">「年末年始（2025年12月31日〜2026年1月3日）」（12/21 08:38 JST）</td><td class="wide">継続：昨年の年末年始日程がそのまま残っており、今年の年末年始予約客が誤認する。</td><td class="wide">2026年末〜2027年始の実際の営業日程へ即時更新する。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>食べログ／ホットペッパー</td><td>コース品数・テラスプラン</td><td class="wide">ランチコース品数表記揺れ・テラス席プラン名称（12/21 08:38 JST）</td><td class="wide">継続：品数・皿数表記のズレが予約時の期待ギャップを生む。</td><td class="wide">全媒体のコース品数・皿数・テラス条件を同一基準に揃える。</td></tr>
+<tr><td><span class="badge mid">中</span></td><td>Retty</td><td>定休日</td><td class="wide">「不明」（12/21 08:39 JST）</td><td class="wide">新規確認：定休日の記載がなく、施設休館日・年末年始の案内がない。</td><td class="wide">店舗会員または情報修正で定休日・年末年始方針を明記する。</td></tr>
+<tr><td><span class="badge low">低</span></td><td>Instagram</td><td>更新頻度</td><td class="wide">最新投稿 2026/12/03（12/21 08:40 JST）</td><td class="wide">18日間更新が止まっており、クリスマス・年末年始の営業案内が露出していない。</td><td class="wide">年末年始営業日と冬のおすすめメニュー・グラスワイン情報を投稿する。</td></tr>
+</tbody></table>
+</section>
+<section id="reviews"><h2>口コミの傾向</h2>
+<p>食べログ最新口コミ（2026年12月21日 08:38 JST取得）およびホットペッパー・Rettyの傾向を整理しました。</p><h3>良い点</h3><ul><li>ランチの満足度とコスパ：2026年12月訪問の最新口コミでは「平日12時前にほぼ満席」「鴨モモ肉のコンフィ＋サラダ・スープ・バケットでコスパ良好」と高評価。</li><li>料理の質：大山どりむね肉のソテーや牛フィレランチ、季節ごとのメニュー変更がリピーターを生んでいる。</li><li>雰囲気とワイン：ワインショップ併設の開放感、テラス席の家族・ペット利用、グラスワインの豊富さが好評。</li></ul><h3>悪い点・課題</h3><ul><li>ピーク時の混雑と席の狭さ：ランチは開店直後に満席になりやすく、2名席の狭さや団体利用時の騒がしさを指摘する声が散見される。</li><li>サービス評点（3.45）が料理・雰囲気よりやや低く、繁忙時間帯のオペレーション改善余地がある。</li></ul>
+</section>
+<section id="xposts"><h2>X上の言及</h2>
+<div class="callout"><p class="lead">【X調査v2 要点】直近12か月（2025-12-21〜2026-12-20 UTC）5件／過去（〜2025-12-20 UTC）78件取得（4ページ・継続あり）</p><p>定額のGrok Bot標準X検索（search_posts_all）のみで調査（取得日時：2026-12-21 08:39 JST）。直近12か月は全件取得し、一般客の実体験2件・著名人紹介1件・PR1件・訪問記録1件を確認。料理（ランチ・蝦夷鹿ロースト）とワイン（バローロ等）、ワインショップ併設の立地評価が一貫して好意的である一方、直近12か月では接客・提供速度・予約の具体的な言及が0件であり、評価の根拠は限定的です。</p></div><h3>7観点の整理（直近12か月 vs 過去）</h3><table><thead><tr><th>観点</th><th>直近12か月（2025-12-21〜2026-12-20 UTC）</th><th>過去（〜2025-12-20 UTC）</th><th>反例・留保</th></tr></thead><tbody>
+<tr><td>1. 料理・飲料</td><td class="wide">好意的2件：ランチ＋バローロが「リーズナブルで美味」、蝦夷鹿ローストに「大満足」。</td><td class="wide">好意的多数：鶏もも肉ポワレの濃厚ソース、グラスワイン25種（泡4・白9・ロゼ1・甘口2・赤9）、オレンジワイン、ショップ購入と飲食の併用が高評価。</td><td class="wide">批判的投稿は今回確認範囲で0件だが、サンプル数が少なく（直近実体験2件）満足度全体の断定は不可。</td></tr>
+<tr><td>2. 接客</td><td class="wide">言及なし（0件）。</td><td class="wide">好意的あり：ソムリエ（名塚氏）へのコラム紹介や常連からの感謝投稿あり。</td><td class="wide">一般客による繁忙時の接客評価はX上では不足（食べログではサービス3.45と相対的に低め）。</td></tr>
+<tr><td>3. 提供速度</td><td class="wide">言及なし（0件）。</td><td class="wide">中立1件：「1時間の女子会ランチがあっという間」と回転よく楽しめた旨の言及。</td><td class="wide">ランチ満席時の待ち時間・提供遅延に関するX上の実証データは未確認。</td></tr>
+<tr><td>4. 席・テラス環境</td><td class="wide">中立〜好意的1件：コモレ四谷1F・ワインショップ併設として紹介。</td><td class="wide">好意的複数：テラス席ペット可・ベビーカー可・キッズメニューあり・前の広場の開放感が高評価。</td><td class="wide">留保：子連れ紹介投稿では「個室×・キッズチェア×」と明記。食べログの「2人席が狭い」指摘と合わせ席環境の制約あり。</td></tr>
+<tr><td>5. 価格</td><td class="wide">好意的1件：「リーズナブルだったし美味でした」。</td><td class="wide">中立〜好意的：ランチやショップ併設ワインの手軽さが支持。</td><td class="wide">ディナー単価・ボトル価格帯のコスパ検証投稿は少ない。</td></tr>
+<tr><td>6. 予約</td><td class="wide">言及なし（0件）。</td><td class="wide">中立：同期会・宴会やランチ訪問の報告はあるが予約導線の評価は少ない。</td><td class="wide">公式サイトの予約リンク追加（12月）後の反応は未確認。</td></tr>
+<tr><td>7. 利用場面</td><td class="wide">夫婦の誕生月ディナー、昼飲みランチ、訪問店リスト入り。</td><td class="wide">女子会ランチ、職場同期会、子連れ・ペット連れテラス、ワイン購入ついでの飲食。</td><td class="wide">四谷三丁目の別店「とらっとりあ まる。」との店名混同への注意喚起投稿（過去）あり。</td></tr>
+</tbody></table><h3>主な出典（個別投稿URL・原文根拠）</h3><ul><li>［直近・紹介］2026-12-09 @ototake_field（乙武ひろただ）：コモレ四谷1階にワインショップ併設のマルゴ四谷があることを紹介（♥48） <a class="ext" href="https://x.com/ototake_field/status/2130496405017854127">https://x.com/ototake_field/status/2130496405017854127</a> </li><li>［直近・一般客実体験］2026-11-28 @Erika_Wada1221：「美味しいランチとバローロ」「#リーズナブルだったし美味でした」（♥9） <a class="ext" href="https://x.com/Erika_Wada1221/status/2126541017734373376">https://x.com/Erika_Wada1221/status/2126541017734373376</a> </li><li>［直近・PR］2026-09-03 @newscastjp：マルゴ四谷6周年記念フェア開催リリース（テラス・ペアリング・縁日） <a class="ext" href="https://x.com/newscastjp/status/2095312858380980632">https://x.com/newscastjp/status/2095312858380980632</a> </li><li>［直近・一般客実体験］2026-07-20 @bamiyan_i：夫婦の誕生月ディナーで蝦夷鹿のロースト等を堪能し「大満足」（♥30） <a class="ext" href="https://x.com/bamiyan_i/status/2079203412743541177">https://x.com/bamiyan_i/status/2079203412743541177</a> </li><li>［直近・言及］2026-01-26 @afteryouOsakini：12月訪問店リストにマルゴ四谷を掲載（♥3） <a class="ext" href="https://x.com/afteryouOsakini/status/2015778926656942447">https://x.com/afteryouOsakini/status/2015778926656942447</a> </li><li>［過去・子連れ/反例含む］2025-10-02 @DB_lunchwithko：テラス・ペット・ベビーカー◯、個室×・チェア×、Google3.7と詳細記録 <a class="ext" href="https://x.com/DB_lunchwithko/status/1973712121730044410">https://x.com/DB_lunchwithko/status/1973712121730044410</a> </li><li>［過去・実体験］2025-05-17 @winesuki_vinsan：鶏もも肉のポワレ濃厚クリームソースを絶賛 <a class="ext" href="https://x.com/winesuki_vinsan/status/1923680920755925073">https://x.com/winesuki_vinsan/status/1923680920755925073</a> </li><li>［過去・実体験］2023-12-24 @winesuki_vinsan：ランチ訪問時のグラスワイン25種構成を具体的に記録（♥31） <a class="ext" href="https://x.com/winesuki_vinsan/status/1738948467551252782">https://x.com/winesuki_vinsan/status/1738948467551252782</a> </li><li>［過去・混同注意］2023-10-28 @Tyler515o：四谷三丁目「とらっとりあ まる。」とマルゴ四谷の混同に注意喚起 <a class="ext" href="https://x.com/Tyler515o/status/1718239969809146332">https://x.com/Tyler515o/status/1718239969809146332</a> </li></ul>
+</section>
+<section id="xpast"><h2>Xの過去比較</h2>
+<p>【調査記録】検索手段：Grok Bot標準X検索（search_posts_all、定額）／検索日時：2026-12-21 08:39 JST／検索語：("マルゴ四谷" OR "マルゴ 四谷" OR "MARUGO 四谷" OR "marugo四谷" OR "marugoyotsuya") -is:retweet。対象期間は直近12か月（2025-12-21T00:00:00Z〜2026-12-20T23:40:00Z UTC、全5件読了・5件採用）と過去（2018-01-01〜2025-12-21 UTC未満、4ページ78件読了・hasMore=trueのため全件網羅ではない）。除外基準：リポスト、重複投稿ID、同名別店舗。偏り：ポジティブな食事写真投稿が中心で、不満は食べログやGoogleマップに流れやすい傾向がある。</p><h3>新旧の違い・媒体訴求とのズレ・現場確認仮説</h3><ul><li>新旧の違い：過去はグラスワイン25種やショップ併設、子連れ・ペット可テラス、女子会・同期会など幅広い利用実体験が蓄積されていたが、直近12か月は投稿自体が5件と減少傾向。12/9の乙武氏の紹介投稿（♥48）が直近最大の露出源。</li><li>公式・媒体とのズレ：X上では「ワインショップ併設」「グラスワイン25種」「テラス席ペット可」「個室なし・キッズチェアなし」が実利用の判断材料になっているが、ホットペッパーの37席・貸切不可表記やInstagram更新停止（12/3以降）と噛み合っていない。</li><li>現場で確かめる改善仮説：(1) ランチ・ディナーの2名席の狭さと繁忙時サービス（食べログ3.45）を、テーブル配置やワイン提案タイミングの見直しで緩和できるか（確認方法：食べログ・Google口コミのサービス評点と2名席言及の月次推移）。(2) ワインショップ併設とグラスワイン種類数をInstagram・Xで月2回以上発信すれば、12/9紹介投稿のような新規認知を予約へ転換できるか。</li><li>発信・返信の例：「コモレ四谷1Fのマルゴ四谷です。常時20種以上のグラスワインと、併設ショップからのボトル選びをお楽しみいただけます。年末年始の営業日程と冬のおすすめ（寒鰆・蝦夷鹿など）はプロフィールリンクからご予約いただけます。」</li></ul><h3>過去期間の追加根拠URL</h3><ul><li>2025-09-12 @newscastjp（PR）：5周年記念フェア告知 <a class="ext" href="https://x.com/newscastjp/status/1966292223567544797">https://x.com/newscastjp/status/1966292223567544797</a> </li><li>2024-09-27 @kurechan_rehab（一般客）：女子会ランチ1時間で満足 <a class="ext" href="https://x.com/kurechan_rehab/status/1839524190216692109">https://x.com/kurechan_rehab/status/1839524190216692109</a> </li><li>2024-02-20 @aki_espelt（一般客）：ワインを買いに来てピクルス・ホタテ・パスタ・鹿肉を飲食 <a class="ext" href="https://x.com/aki_espelt/status/1760089912299171887">https://x.com/aki_espelt/status/1760089912299171887</a> </li><li>2023-10-18 @sportster_1415（一般客）：職場の同期会ディナーで利用 <a class="ext" href="https://x.com/sportster_1415/status/1714637756939567466">https://x.com/sportster_1415/status/1714637756939567466</a> </li><li>2022-05-08 @EdoKengo（一般客）：グループ初のワインショップ併設店・コモレビの広場の雰囲気を評価 <a class="ext" href="https://x.com/EdoKengo/status/1523226202693062656">https://x.com/EdoKengo/status/1523226202693062656</a> </li></ul>
+</section>
+<section id="instagram"><h2>Instagram（公式）</h2>
+<dl class="props"><div><dt>アカウント</dt><dd><a class="ext" href="https://www.instagram.com/marugoyotsuya/">@marugoyotsuya</a></dd></div><div><dt>取得状況</dt><dd>2026-12-21 08:40 JST 未ログインにてブラウザ取得成功</dd></div><div><dt>フォロワー数</dt><dd>1,075〜1,076人</dd></div><div><dt>投稿数</dt><dd>1,054件</dd></div><div><dt>最新投稿</dt><dd>2026年12月3日「おすすめメニュー：石川県産寒鰆のスコッタート」（いいね7）</dd></div></dl><p>前回はログイン壁で取得不可でしたが、今回は未ログインで基本指標と最新投稿を確認できました。12月3日を最後に18日間更新が止まっており、クリスマス・年末年始の営業案内や冬の新メニュー発信が途絶えている点は早急に補いたいポイントです。</p>
+</section>
+<section id="proscons"><h2>強みと課題</h2>
+<table><thead><tr><th>区分</th><th>内容</th></tr></thead><tbody>
+<tr><td>強み</td><td>食べログ保存数20,992人（週+130人）、酒・ドリンク3.68・雰囲気3.67の高い専門性、ワインショップ併設の独自性、ランチの高い集客力、公式サイトの迅速な修正（期限切れ注記削除＋予約導線追加）。</td></tr>
+<tr><td>課題</td><td>ホットペッパーの席数・貸切表記（37席・貸切不可）とぐるなび2025年年末年始表記の放置、Instagram更新停滞（12/3以降）、食べログサービス評点（3.45）と2名席の狭さへの不満。</td></tr>
+</tbody></table>
+</section>
+<section id="recs"><h2>改善提案</h2>
+<ul><li>【最優先・今週中】楽天ぐるなびの年末年始表記（2025年12月31日〜2026年1月3日）を2026年末〜2027年始の正しい日程に更新する。</li><li>【最優先・今週中】ホットペッパーの席数（37席）・貸切不可表記を実態（ぐるなび58席等）と整合させ、忘年会・新年会の団体取りこぼしを防ぐ。</li><li>【優先】Instagram（@marugoyotsuya）で年末年始営業案内と12月おすすめ料理・ワインを投稿し、公式サイトに追加した「最新情報はInstagramへ」の導線を受け止める。</li><li>【中長期】食べログ・ホットペッパーのランチコース品数・テラス席プラン表記を統一し、2名席の狭さや予約時の注意点を分かりやすく事前案内する。</li></ul>
+</section>
+<section id="gaps"><h2>取得不可・要確認</h2>
+<ul><li>食べログ「お店の特長ワード」：管理画面専用のため未確認。</li><li>一休.comレストラン：検索で店舗ページを特定できず未確認。</li><li>OZmall：2026年12月11日からの不正アクセス影響で503サービス停止中のため取得不可（12/21 08:38 JST再確認）。</li><li>PayPayグルメ・TripAdvisor：掲載URL未特定のため未確認。</li><li>X過去期間（2025-12-21 UTC以前）：4ページ78件まで取得（hasMore=true）。全件網羅ではないため、それ以前の一部投稿は未取得。</li></ul>
+</section>
+<section id="sources"><h2>主な出典</h2>
+<div class="sources"><a href="https://www.marugo-s.com/yotsuya/"><span class="site">公式サイト</span><span class="title">マルゴ四谷 公式ページ</span></a><a href="https://tabelog.com/tokyo/A1309/A130902/13245349/"><span class="site">食べログ</span><span class="title">マルゴ四谷（13245349）</span></a><a href="https://www.hotpepper.jp/strJ001259020/"><span class="site">ホットペッパー</span><span class="title">マルゴ四谷（strJ001259020）</span></a><a href="https://r.gnavi.co.jp/eh4g63rv0000/"><span class="site">楽天ぐるなび</span><span class="title">マルゴ四谷（eh4g63rv0000）</span></a><a href="https://retty.me/area/PRE13/ARE6/SUB603/100001555284/"><span class="site">Retty</span><span class="title">マルゴ四谷</span></a><a href="https://hitosara.com/0031483311/"><span class="site">ヒトサラ</span><span class="title">マルゴ四谷</span></a><a href="https://yoyaku.toreta.in/marugo428"><span class="site">トレタ</span><span class="title">マルゴ四谷 予約ページ</span></a><a href="https://www.comoremallyotsuya.jp/shop/marugo"><span class="site">コモレモール</span><span class="title">ショップ案内</span></a><a href="https://www.instagram.com/marugoyotsuya/"><span class="site">Instagram</span><span class="title">@marugoyotsuya</span></a><a href="https://x.com/ototake_field/status/2130496405017854127"><span class="site">X</span><span class="title">@ototake_field 2026-12-09</span></a><a href="https://x.com/Erika_Wada1221/status/2126541017734373376"><span class="site">X</span><span class="title">@Erika_Wada1221 2026-11-28</span></a><a href="https://x.com/bamiyan_i/status/2079203412743541177"><span class="site">X</span><span class="title">@bamiyan_i 2026-07-20</span></a></div>
+</section>
+</main>
+<footer class="foot">グルメサイト週次レポート（マルゴ四谷・こるり・マルゴ新宿 週報）</footer>
+</div>
+</body>
+</html>
