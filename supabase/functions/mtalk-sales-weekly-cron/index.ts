@@ -119,7 +119,9 @@ async function run(supabase: DbClient, body: Record<string, unknown>) {
       try {
         const share = await issueSalesWeeklyShareLink(supabase, { groupId: room.id, weekStart: range.weekStart })
         const pageUrl = salesWeeklySharePageUrl(share.token, room.id, range.weekStart) + (dashboardToken ? `&d=${dashboardToken}` : "")
-        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl, dashboardUrl })
+        // ダッシュボードの「‹ 週報」ボタンで、この週の週報ページへ戻れるように、週報の鍵と週も渡す（どちらもフラグメント）
+        const dashboardWithBack = dashboardUrl ? `${dashboardUrl}&w=${share.token}&ws=${range.weekStart}` : null
+        roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl, dashboardUrl: dashboardWithBack })
       } catch {
         console.error("[mtalk-sales-weekly-cron] share link issue failed; using login link")
         roomCard = buildSalesWeeklyCard(summary, createdAt, { pageUrl: salesWeeklyPageUrl(room.id, range.weekStart), dashboardUrl })
