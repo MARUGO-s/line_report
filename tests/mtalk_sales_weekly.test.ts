@@ -485,7 +485,7 @@ test("週報とダッシュボードを1枚に: 週報カードに「日・月�
   const runEnd = cron.indexOf("async function runDashboard(")
   const run = cron.slice(runStart, runEnd)
   assert.match(run, /issueSalesDashboardShareLink\(supabase, \{ groupId: room\.id \}\)/)
-  assert.match(run, /buildSalesWeeklyCard\(summary, createdAt, \{ pageUrl, dashboardUrl \}\)/)
+  assert.match(run, /buildSalesWeeklyCard\(summary, createdAt, \{ pageUrl, dashboardUrl: dashboardWithBack \}\)/)
   assert.match(run, /&d=\$\{dashboardToken\}/)
   assert.doesNotMatch(run, /postDashboardCards/)
 
@@ -493,4 +493,22 @@ test("週報とダッシュボードを1枚に: 週報カードに「日・月�
   assert.match(page, /get\('d'\)/)
   assert.match(page, /id="dashboardLink"/)
   assert.match(page, /mtalk_sales_dashboard\.html/)
+})
+
+test("ダッシュボードの戻るボタン: 週報から来たら「‹ 週報」でその週の週報ページへ、それ以外は「‹ 戻る」", async () => {
+  const page = await read("public/mtalk_sales_dashboard.html")
+  assert.match(page, /id="backLink"[^>]*>‹ 週報</)
+  assert.match(page, /id="backBtn"[^>]*>‹ 戻る</)
+  assert.match(page, /hash\.get\('w'\)/)
+  assert.match(page, /new URL\('mtalk_sales_weekly\.html', location\.href\)/)
+  assert.match(page, /history\.back\(\)/)
+  assert.match(page, /min-height: 40px/)
+
+  const weekly = await read("public/mtalk_sales_weekly.html")
+  assert.doesNotMatch(weekly, /id="dashboardLink"[^>]*target="_blank"/)
+  assert.match(weekly, /'&w=' \+ shareKey/)
+
+  const cron = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
+  assert.match(cron, /&w=\$\{share\.token\}&ws=\$\{range\.weekStart\}/)
+  assert.match(cron, /dashboardUrl: dashboardWithBack/)
 })

@@ -179,7 +179,7 @@
         <div class="eyebrow">全店舗売上</div>
         <div class="title">週次ふりかえり</div>
       </div>
-      <a class="icon-btn hidden" id="dashboardLink" href="#" target="_blank" rel="noopener noreferrer">日・月・期間で調べる</a>
+      <a class="icon-btn hidden" id="dashboardLink" href="#">日・月・期間で調べる</a>
       <button class="icon-btn" id="reloadBtn" type="button" aria-label="読み込み直す">↻</button>
     </div>
   </header>
@@ -302,7 +302,9 @@
     if (dashboardKey) {
       const dashUrl = new URL('mtalk_sales_dashboard.html', location.href);
       if (Number.isSafeInteger(groupId) && groupId > 0) dashUrl.searchParams.set('group_id', String(groupId));
-      dashUrl.hash = 'k=' + dashboardKey;
+      // 同じタブで開き、ダッシュボードの「‹ 週報」でこのページ（同じ鍵・同じ週）へ戻れるようにする
+      const wsParam = /^\d{4}-\d{2}-\d{2}$/.test(params.get('week_start') || '') ? params.get('week_start') : '';
+      dashUrl.hash = 'k=' + dashboardKey + (shareKey ? '&w=' + shareKey : '') + (wsParam ? '&ws=' + wsParam : '');
       $('dashboardLink').href = dashUrl.href;
       $('dashboardLink').classList.remove('hidden');
     }

@@ -42,7 +42,13 @@
       backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top);
     }
-    .top-inner { padding: 10px 16px; max-width: 980px; margin: 0 auto; }
+    .top-inner { display: flex; align-items: center; gap: 12px; padding: 10px 16px; max-width: 980px; margin: 0 auto; }
+    .title-block { min-width: 0; flex: 1; }
+    .back {
+      display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card); color: var(--accent);
+      text-decoration: none; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; font-family: inherit;
+    }
     .eyebrow { font-size: 11px; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
     .title { font-size: 17px; font-weight: 800; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; }
@@ -87,8 +93,12 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <div class="eyebrow">全店舗売上</div>
-      <div class="title">日次売上ダッシュボード</div>
+      <a class="back hidden" id="backLink" href="#">‹ 週報</a>
+      <button type="button" class="back hidden" id="backBtn">‹ 戻る</button>
+      <div class="title-block">
+        <div class="eyebrow">全店舗売上</div>
+        <div class="title">日次売上ダッシュボード</div>
+      </div>
     </div>
   </header>
   <main class="wrap">
@@ -142,6 +152,35 @@
     const SUPABASE_ANON_KEY = CONFIG.RECEIPT_ADMIN_ANON_KEY || '';
     const $ = (id) => document.getElementById(id);
     const shareKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '') || [''])[0];
+    // 週報から来たとき（#w=週報の鍵、#ws=週の月曜）は「‹ 週報」でその週の週報ページへ戻る。
+    // 鍵が無いときは、ブラウザの履歴があれば「‹ 戻る」で前のページへ、無ければ（カードから新しいタブで開いたとき）タブを閉じる。
+    (function setupBack() {
+      const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+      const weeklyKey = (/^[A-Za-z0-9_-]{43}$/.exec(hash.get('w') || '') || [''])[0];
+      const weekStartParam = /^\d{4}-\d{2}-\d{2}$/.test(hash.get('ws') || '') ? hash.get('ws') : '';
+      const groupParam = Number(new URLSearchParams(location.search).get('group_id') || '');
+      if (weeklyKey) {
+        const back = new URL('mtalk_sales_weekly.html', location.href);
+        if (Number.isSafeInteger(groupParam) && groupParam > 0) back.searchParams.set('group_id', String(groupParam));
+        if (weekStartParam) back.searchParams.set('week_start', weekStartParam);
+        back.hash = 'k=' + weeklyKey + (shareKey ? '&d=' + shareKey : '');
+        document.getElementById('backLink').href = back.href;
+        document.getElementById('backLink').classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('backBtn');
+      btn.classList.remove('hidden');
+      btn.addEventListener('click', () => {
+        if (history.length > 1) { history.back(); return; }
+        window.close();
+        // 閉じられないとき（ブラウザが許さないとき）は M-talk へ
+        setTimeout(() => {
+          const chat = new URL('chat.html', location.href);
+          if (Number.isSafeInteger(groupParam) && groupParam > 0) chat.searchParams.set('group', String(groupParam));
+          location.href = chat.href;
+        }, 300);
+      });
+    })();
     const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
     const MAX_DAYS = 93;
     let mode = 'day';
