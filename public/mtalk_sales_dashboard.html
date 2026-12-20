@@ -233,10 +233,11 @@
       const budgetDates = new Set(dates.filter((d) => lastDataDate && d <= lastDataDate));
       const stores = [];
       const missing = [];
+      const budgetedMissing = [];
       for (const s of data.stores) {
         const days = s.days.filter((d) => d.date >= from && d.date <= to);
         const hasData = days.some((d) => d.sales != null);
-        if (!hasData) { missing.push(s.name); continue; }
+        if (!hasData) { (days.some((d) => d.budget != null && budgetDates.has(d.date)) ? budgetedMissing : missing).push(s.name); continue; }
         let sales = 0; let budget = 0; let budgetDays = 0; let dataDays = 0;
         for (const d of days) {
           if (d.sales != null) { sales += d.sales; dataDays++; }
@@ -258,7 +259,7 @@
         }
         return { date, sales: any ? sales : null, budget };
       });
-      return { from, to, stores, missing, total, budgetTotal, lastDataDate, byDate };
+      return { from, to, stores, missing, budgetedMissing, total, budgetTotal, lastDataDate, byDate };
     }
     function storeSales(data, key, date) {
       const s = data.stores.find((x) => x.key === key);
@@ -348,8 +349,12 @@
     }
     function renderMissing(sum) {
       const el = $('missingNote');
-      if (!sum.missing.length) { el.classList.add('hidden'); return; }
-      el.textContent = 'この期間のデータが入っていない店（表に含めていません）：' + sum.missing.join('、');
+      const lines = [];
+      if (sum.budgetedMissing.length) lines.push('予算はあるのに売上データが入っていない店（表と合計に含めていません）：' + sum.budgetedMissing.join('、'));
+      if (sum.missing.length) lines.push('この期間のデータが入っていない店：' + sum.missing.join('、'));
+      if (!lines.length) { el.classList.add('hidden'); return; }
+      el.textContent = lines.join('\n');
+      el.style.whiteSpace = 'pre-line';
       el.classList.remove('hidden');
     }
     function renderFoot() {

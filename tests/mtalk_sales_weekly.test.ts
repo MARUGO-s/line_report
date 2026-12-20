@@ -466,3 +466,16 @@ test("ダッシュボード: migration・admin-api・cron・ページのつな�
   assert.doesNotMatch(page, /supabase-2\.\d+\.\d+\.min\.js/)
   assert.match(page, /data-mode="day"[\s\S]*data-mode="month"[\s\S]*data-mode="range"/)
 })
+
+test("ダッシュボード: 週報を新しく送ったルームにだけ、週報のあとでカードも送る（失敗しても週報は成功のまま）", async () => {
+  const cron = await read("supabase/functions/mtalk-sales-weekly-cron/index.ts")
+  const weeklyEnd = cron.indexOf("return respond({ ok: true, week:")
+  const dashboardCall = cron.indexOf("await postDashboardCards(supabase, freshRooms)")
+  const weeklyPost = cron.indexOf("kind: SALES_WEEKLY_CARD_KIND, dedupeKey, asUser })")
+  assert.ok(weeklyPost > 0 && dashboardCall > weeklyPost && dashboardCall < weeklyEnd)
+  assert.match(cron, /results\.some\(\(x\) => x\.group_id === r\.id && !x\.deduplicated\)/)
+  assert.match(cron, /dashboard post with weekly failed/)
+  // dry_run（週報）はダッシュボードを送らない
+  const dryRun = cron.indexOf("if (body.dry_run === true) {")
+  assert.ok(dryRun > 0 && dryRun < dashboardCall)
+})
