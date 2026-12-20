@@ -65,6 +65,7 @@
       border-radius: 10px; padding: 6px 10px; font-size: 13px; cursor: pointer;
     }
     .icon-btn:disabled { opacity: .4; cursor: default; }
+    a.icon-btn { text-decoration: none; white-space: nowrap; }
 
     /* 週の切り替え */
     .weekbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 6px; }
@@ -178,6 +179,7 @@
         <div class="eyebrow">全店舗売上</div>
         <div class="title">週次ふりかえり</div>
       </div>
+      <a class="icon-btn hidden" id="dashboardLink" href="#" target="_blank" rel="noopener noreferrer">日・月・期間で調べる</a>
       <button class="icon-btn" id="reloadBtn" type="button" aria-label="読み込み直す">↻</button>
     </div>
   </header>
@@ -295,6 +297,15 @@
     const groupId = Number(params.get('group_id') || params.get('group') || '');
     // カードの共有リンク（#k=鍵、期限2週間）。ログインしていればログインで開き、していなければこの鍵で開く。
     const shareKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('k') || '') || [''])[0];
+    // 日次売上ダッシュボードの鍵（#d=）。週報カードから開いたときだけ付く。あれば「日・月・期間で調べる」ボタンを出す。
+    const dashboardKey = (/^[A-Za-z0-9_-]{43}$/.exec(new URLSearchParams(location.hash.replace(/^#/, '')).get('d') || '') || [''])[0];
+    if (dashboardKey) {
+      const dashUrl = new URL('mtalk_sales_dashboard.html', location.href);
+      if (Number.isSafeInteger(groupId) && groupId > 0) dashUrl.searchParams.set('group_id', String(groupId));
+      dashUrl.hash = 'k=' + dashboardKey;
+      $('dashboardLink').href = dashUrl.href;
+      $('dashboardLink').classList.remove('hidden');
+    }
     let sharedView = false;
     const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
     const COLORS = {

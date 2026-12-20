@@ -246,3 +246,4 @@ gourmet は取得の失敗を「一休（BISTRO CAVACAVA）：ログイン情報
 - データ: admin-api `POST /chat-sales-dashboard-shared`（本文 `{ key, from?, to? }`）。週報と同じ読み込み（`fetchUnifiedDailySales`・日別予算）。期間を省くと「昨日の月の1日〜昨日」。
 - 共有リンク: `#k=鍵`、期限2週間、発行したルームだけ。表は `sales_dashboard_share_links`（migration `20261221030000_sales_dashboard_share_links.sql`、ハッシュだけ保存、anon/authenticated 不可）。週報の鍵とは別。
 - 投稿: `mtalk-sales-weekly-cron` に `POST { "dashboard": true }`（`"dry_run": true` で確認だけ）。ボタンだけのカードを週報Botとして投稿。同じルームに同じ日は1回だけ（`sales-dashboard:<JSTの日付>`）。月曜8時の週報と cron は変えない。
+- 2026-12-21 更新: 毎週の週報カードに「日・月・期間で調べる」ボタン（ダッシュボードの鍵付きリンク）を入れて1枚にまとめた。ダッシュボード単独のカードは毎週は送らない（手動の `dashboard: true` だけ）。週報ページの共有リンクにも `&d=鍵` を付け、ページ上部からダッシュボードへ行ける（M-talk の中で開いた週報ページはログインで開くため、このボタンはカードのものを使う）。
