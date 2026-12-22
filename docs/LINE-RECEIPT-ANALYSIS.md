@@ -1,5 +1,7 @@
 # LINE レシート解析システム
 
+> **2026-12-23 公開前の仕様**：以下の運用説明はTerra＋Sol候補。Lunaの本番記録は切替前の履歴。GitHub反映、Edge再配備、Pages公開、実精算票確認は別工程。
+
 店舗の日次売上レシートを LINE で送ると、画像を AI で解析し、店舗別テーブルに保存して売上レポートを返信する機能の説明です。
 
 旧システムにあったカレンダー連携・メディア管理・予約表などの機能は対象外です。**レシート画像の受信・解析・登録・返信**に絞って記載しています。
@@ -8,10 +10,16 @@
 
 ## 概要
 
+**2026-12-23 更新・本番先行分:** 通常売上画像経路を OpenAI `gpt-6-luna` 第一へ移行した。`line-webhook` v1351 / `chat-knowledge` v462 のACTIVE・引き継ぎパッチとの全配備ファイル一致を確認済み。Lunaでの実画像の解析・登録成功は未確認。
+
+**期限:** LINE初回TerraはWebhook受信から準備・再試行を含め30秒、Solの追加照合は同じ受信から50秒で打切り。既に期限を過ぎていれば送信しない。Azureや後続処理、返信までの完了時間は保証しない。M-talkにはLINEの期限を設定しない。
+
+**売上登録前の照合:** `receipt_sales_gate.ts` → `receipt_consistency.ts`。店名・信頼度等の既存判定を通った売上で、税抜＋税と税込の不一致（ソバージュは別規則）、組数と客数の逆転、正の売上で明示された0組・0人、LINEの補助再読による件数・営業日の食い違いを確認。税額の自動逆算前の値はメモリ内でのみ参照。欠損はゼロ扱いしない。Solには推測・逆算を禁じ、対象欄だけを独立に再読させる。金額は3項目中2項目以上が元値と一致し、合計が成立すること。件数・日付も裏付けを必要とし、他項目は上書きしない。専用照合を含めSolは画像処理1回に最大1回で、追加通信失敗・不明・矛盾残りは登録保留。別の投稿や配信再試行をまたぐ課金上限ではない。
+
 | 項目 | 内容 |
 |------|------|
 | 受信方式 | LINE 公式アカウントへレシート画像を送信 |
-| 解析エンジン | 売上: Azure Foundry（`gpt-5.4-nano`）／小口: Gemini Flash（`gemini-3-flash-preview`） |
+| 解析エンジン | 売上: OpenAI Terra（`gpt-6.1-terra`）、矛盾時にSol（`gpt-6.2-sol`）。初回障害時は Azure Foundry → Claude Haiku／小口: 既存の Gemini Flash・条件付きPro |
 | 保存先 DB | Supabase プロジェクト `hocbnifuactbvmyjraxy` |
 | Edge Function | `line-webhook/{store_partition_key}` |
 | 返信形式 | Flex Message（売上レポート）＋ 確認用 Flex / テキスト |
@@ -32,8 +40,8 @@ LINE トーク（店舗用 Webhook URL が設定された公式アカウント�
     │
     ├─ 生イベント保存 … line_webhook_raw__{store_partition_key}
     │
-    ├─ 画像取得 → 売上は Azure Foundry で OCR / 構造化解析
-    │   （失敗時のみ Gemini、次に Claude Haiku へ退避）
+    ├─ 画像取得 → 売上は OpenAI Terra で OCR / 構造化解析
+    │   （失敗時のみ Azure Foundry、次に Claude Haiku へ退避）
     │
     ├─ 店名一致チェック
     ├─ 同日重複チェック
@@ -90,12 +98,15 @@ https://hocbnifuactbvmyjraxy.supabase.co/functions/v1/line-webhook/marugoyotsuya
 
 | Secret | 用途 |
 |--------|------|
-| `AZURE_FOUNDRY_PROJECT_ENDPOINT` / `AZURE_FOUNDRY_API_KEY` | 売上レシートの第1解析（Azure Foundry） |
+| `RECEIPT_OPENAI_API_KEY` / `OPENAI_API_KEY` / `FOODCOURT_OPENAI_API_KEY` | Terra・Sol用。`resolveReceiptOpenAiApiKey()` がこの順で最初の設定値を利用する |
+| `RECEIPT_OPENAI_MODEL` | 通常売上解析・バルペロタ件数確認用。公開時は未設定または `gpt-6.1-terra` とする。明示的な設定が既定より優先。Solは再照合用定数で分離 |
+| `AZURE_FOUNDRY_PROJECT_ENDPOINT` / `AZURE_FOUNDRY_API_KEY` | Terra障害時の売上解析・バルペロタ件数確認の退避先、および既存の別業務の退避先（Azure Foundry） |
 | `AZURE_FOUNDRY_VISION_DEPLOYMENT` | Azure画像解析モデル名（未設定時 `gpt-5.4-nano`） |
-| `GEMINI_API_KEY` | 小口解析、および売上解析のAzure障害時フォールバック |
-| `RECEIPT_GEMINI_FLASH_MODEL` | 小口の通常解析・バルぺロタ精算票のフォールバック（未設定時 `gemini-3-flash-preview`） |
-| `RECEIPT_GEMINI_MODEL` | 小口の条件付きPro再確認・他店舗売上のGeminiフォールバック（未設定時 `gemini-3.1-pro-preview`） |
-| `CLAUDE_API_KEY` | Azure/Geminiがともに失敗した売上レシートの最終フォールバック |
+| `GEMINI_API_KEY` | 小口経費・フードコートのテナント表等の既存別業務用。通常売上解析とバルペロタ専用件数確認では使わない |
+| `RECEIPT_GEMINI_FLASH_LITE_MODEL` | 旧売上経路の設定。今回変更する通常売上解析・バルペロタ件数確認からは参照しない |
+| `RECEIPT_GEMINI_FLASH_MODEL` | 小口の通常解析（未設定時 `gemini-3-flash-preview`） |
+| `RECEIPT_GEMINI_MODEL` | 小口の条件付きPro再確認等（未設定時 `gemini-3.1-pro-preview`） |
+| `CLAUDE_API_KEY` | Terra/Azureがともに失敗した通常の売上解析の最終フォールバック |
 | `LINE_CHANNEL_ACCESS_TOKEN` | 共通アクセストークン |
 | `LINE_CHANNEL_ACCESS_TOKEN__{STORE_KEY}` | 店舗別トークン（任意・優先） |
 | `LINE_CHANNEL_SECRET` | 共通チャネルシークレット |
@@ -127,19 +138,51 @@ npx supabase functions deploy line-webhook --project-ref hocbnifuactbvmyjraxy
 ```mermaid
 flowchart TD
   A[レシート画像を LINE 送信] --> B[Webhook 受信]
-  B --> C[Azure Foundry で解析]
+  B --> C[Terra で解析]
   C --> D{レシートとして読める?}
   D -->|No| E[テキストで案内のみ]
   D -->|Yes| F{確信度 >= 0.52?}
   F -->|No| G[登録せず再撮影を案内]
   F -->|Yes| H{店名が Webhook 店舗と一致?}
   H -->|No| I[登録せず正しい Webhook へ送り直し案内]
-  H -->|Yes| J{同日データあり?}
+  H -->|Yes| V{数値や再読結果に矛盾あり?}
+  V -->|No| J{同日データあり?}
+  V -->|Yes| W{Solで裏付けあり?}
+  W -->|No| G
+  W -->|Yes| J
   J -->|Yes| K[加算 / 中止 / 置き換え を確認]
   J -->|No| L[DB 保存]
   K --> L
   L --> M[Flex 売上レポート返信]
 ```
+
+初回Terraが失敗したらAzure Foundry、Azureも失敗したら利用可能なClaude Haikuへ退避します。売上の欠損欄とM-talkのメニュー補助再読にはTerraを使い、失敗時は初回結果を保持します。矛盾時のSolとは別処理です。共通プロンプト、店舗別の組込み規則・DB追記、店名・重複・信頼度の確認、小口経費の別経路を維持します。
+
+バルペロタは保存前に下記の件数再確認を行い、確認が成立しなければ登録を保留します。
+
+### バルペロタの件数再確認と障害時の案内（2026-12-23）
+
+**最新のLuna対応:** `line-webhook` v1351 / `chat-knowledge` v462へ反映し、ACTIVE・全配備ファイル一致を確認済みです。`npm run check`、`npm run test:ci`、画像／件数の重点103件（48件＋55件）、変更した共有2モジュールのDeno型検証が成功しました。Lunaでの実画像の解析・登録成功は未確認で、ユーザーへ通常経路への再送を依頼しています。
+
+**一時診断について:** 一時診断ルートの配備は、新しい本番情報取得経路とレシート情報返却に対する明示承認がないとして自動承認審査に拒否されました。回避せず一時コードを削除し、通常のLuna切替だけを配備しました。最終配備に診断ルートはなく、診断用の売上登録・店舗への返信も行っていません。
+
+**先行対応の履歴:** 修正 `149c69` は `line-webhook` v1350 / `chat-knowledge` v461へ反映し、配備コード一致・未認証リクエスト拒否を確認済みです。GeminiのHTTP 402で専用件数確認が停止する問題をAzure退避で修正しましたが、その後の再送では印字照合による保留が残りました。GitHub接続の書込403によりmain同期は残っており、次回自動配備前に先行修正とLuna対応を取り込む必要があります。
+
+バルペロタ専用の件数確認が完了しなければ売上は登録しません。ラベル付き読取・右側数字列をTerraで開始し、通信・API・応答形式の障害時だけAzureへ退避します。通常解析やラベルとの有効な件数の不一致はSolで数字列を再読し、純売上の印字と数字列4値が一致しなければ保留します。後から純売上の基準値を変更する回答も不採用です。
+
+- 対象は「販売点数」「返品点数」「総取引数」「客数」の連続4行です。会計組数は「総取引数」を採用し、「通常取引数」と混同しません。
+- 印字の欠損や数値の矛盾を、別AIへ読み直させるだけで登録可能にすることはありません。既存の行順・数字列の照合と、客数が組数を下回る場合の保留を維持します。
+- Terra/Azure の応答未完了・拒否は成功にせず、HTTP 402 は同じプロバイダーで再試行しません。通信・タイムアウト・HTTP 429/5xx は最大1回の再試行です。Solは再試行しません。
+
+利用可能な確認経路を使っても登録条件を満たさない場合の案内は次のとおりです。
+
+| 判定 | 案内・対応 |
+|------|-----------|
+| 最終失敗が HTTP 401/402/403/404、APIキー・接続設定の不足 | 利用設定・課金状態を店舗管理者が確認し、復旧後に同じ画像を再送 |
+| 印字不明、行順・数字列の不一致、客数と組数の矛盾 | 登録を保留し、精算票全体と対象4行をはっきり撮り直す |
+| 一時的な通信・API・応答の障害など | 登録を保留し、時間をおいて同じ画像を再送 |
+
+診断ではプロバイダー、処理段階、HTTP ステータスに加え、件数確認の失敗理由と確認呼出回数を記録します。失敗理由は見出し・対象行・切り出し不足・数字列・再照合等の段階を区別し、値そのものや資格情報・画像・レシート本文を追加記録しません。この保留文面だけから「客数が組数より少なかった」とは断定しません。
 
 ### 解析項目
 
@@ -306,19 +349,25 @@ Flex の「売上推移を見る」は同画面へ遷移します。LINE 経由�
 
 精算用プロンプトは総売上・客数向けで、経費の **明細・税・仕入先** をうまく取れないため、別プロンプトでの再解析が必要です。
 
-#### AI ルーティング（2026-07-19 現在）
+#### AI ルーティング（2026-12-23 Terra＋Sol・公開前）
 
 | ケース | 第1段階 | 品質確認 / フォールバック | 備考 |
 |--------|---|---|---|
-| 売上レシート（自店） | Azure Foundry `gpt-5.4-nano` | Azure失敗時のみ Gemini、さらに失敗時のみ Claude Haiku | 通常の売上登録経路 |
-| バルペロタの精算票 | Azure Foundry `gpt-5.4-nano` | Azure失敗時は Gemini Flash、Flashも失敗時のみ Claude Haiku | 精算票のGemini退避を低コスト化 |
-| 経費（店名不一致・レジ出金） | 売上判定は Azure、その後 Gemini Flash で経費再解析 | 明細・金額・税率が不足したときのみ Gemini Pro。Gemini障害時のみ Azure | 売上テーブルへは保存しない |
+| 売上レシート（自店） | Terra | 初回障害時はAzure → Claude Haiku。矛盾時はSol | 全店舗共通。店舗別規則は引き継ぐ |
+| 売上の人数・時刻・レシート再読取 | Terra | 欠損補完。失敗時は初回結果を保持 | Geminiを使わない |
+| バルペロタの精算票 | 通常解析・専用件数確認ともTerra | 専用件数確認の障害時はAzure、数値の矛盾時はSol | 専用4行の照合が必須 |
+| M-talkの画像入口からのメニュー再読取 | Terra | 単発の再確認。失敗時は初回結果を保持 | メニュー用の専用プロンプトを維持 |
+| 経費（店名不一致・レジ出金） | 売上判定はTerra、その後Gemini Flashで経費再解析 | 明細・金額・税率が不足したときのみGemini Pro。Gemini障害時のみAzure | 経費専用処理は既存ルーティング。売上テーブルへは保存しない |
 | 経費（A: `経費` 先打ち） | Gemini Flash | 不足時のみ Gemini Pro、Gemini障害時のみ Azure | 売上解析を省略 |
 | 管理画面の小口画像アップロード | Gemini Flash | 不足時のみ Gemini Pro、Gemini障害時のみ Azure | LINEと同じ小口ルール |
 
 小口で Pro へ昇格するのは、総額を取れない、経費として確定できない、または西友のように混在税率の明細・税率別集計が不完全な場合だけです。通常の小口画像はFlash 1回で完結します。
 
-`ai_usage_events` にはプロバイダー・モデル・実測トークンを呼び出し単位で保存し、`ai-usage.html` でFlash / Pro / Azure / Claudeを別々に集計します。`output_tokens` は思考トークンを含む課金対象出力として1回だけ計算します。
+LINE・M-talk画像経路の `ai_usage_events` に取得できた実測使用量をモデル別、呼出し別に記録します。M-talk画像は `surface=mtalk_image`。全体・モデル別には算入し、雑談・Web検索単価の `surface=mtalk` とは分けます。思考分は出力に含め、二重加算しません。記録に失敗しても売上登録自体の成否には影響させません。
+
+`public/ai-usage.html` は新旧Lunaの履歴を保持し、Terraは入力/出力 $1/$5、Solは $2/$10（100万トークン）。キャッシュ読取の内訳取得時は $0.05 / $0.10 を適用。現行の `/usage/ai-cost` はモデル別のキャッシュ内訳を返さず、画面は通常入力単価で概算するため、実請求より高くなることがあります。
+
+**保存直前の回帰条件**：自店売上は税率別内訳・明細の有無で照合を省かない。初回と補助再読の全角・半角をそろえ、組数9,999、客数99,999を上限とする。客単価は初回の税込額÷客数の丸め値と一致するものだけを計算由来とみなす。最終的な税込額・客数が変わった場合に更新し、別の印字単価は維持する。バルペロタは専用確認済みの単価を起点にする。
 
 ### オプションA：経費「先打ち」時は精算解析をスキップ（2026-06-10）
 
@@ -332,7 +381,7 @@ Flex の「売上推移を見る」は同画面へ遷移します。LINE 経由�
 
 ### 旧仕様メモ: Groq事前判定による経費最適化（2026-06-12、現在は未使用）
 
-> ⚠️ これは旧Groq/Claude構成の履歴です。現行の売上第1解析はAzure、小口通常解析はGemini Flashであり、この節の最適化は実行されません。
+> ⚠️ これは旧Groq/Claude構成の履歴です。2026-12-23の変更では通常売上の第1解析をLunaへ移行し、小口通常解析はGemini Flashを維持します。この節の最適化は実行されません。反映状況は上記参照。
 
 Claude採用店（claudia2）に**別店舗のレシート（＝経費）**を送ると、従来は「精算解析(②Claude)→経費再解析(③Claude)」で**Claudeが2回**走っていた（店名不一致は②の結果で初めて判明する仕組みだったため）。これを、**先打ちしなくても**①Groqの事前判定で店名不一致を確定できたら②を省く方式にした。
 
@@ -438,7 +487,9 @@ LINE取込は品名から `acct` を推定し（飲料→アルコール／洗�
 | パス | 役割 |
 |------|------|
 | `supabase/functions/line-webhook/index.ts` | Webhook エントリ（画像・テキスト振り分け） |
-| `supabase/functions/_shared/receipt_vision.ts` | Azure / Gemini / Claude の画像解析とフォールバック判定 |
+| `supabase/functions/_shared/receipt_vision.ts` | OpenAI Terra・Sol / Azure / Gemini / Claude の画像解析とフォールバック判定 |
+| `supabase/functions/_shared/barpelota_receipt.ts` | バルペロタの4行照合・件数確認の退避先維持・失敗案内 |
+| `supabase/functions/_shared/chat_store_file_bridge.ts` | M-talk から店舗Botへ送られた画像の解析・件数確認 |
 | `supabase/functions/_shared/receipt_save_flow.ts` | 重複確認 → 保存 → 返信組み立て |
 | `supabase/functions/_shared/receipt_store_mismatch.ts` | 店名不一致案内 |
 | `supabase/functions/_shared/receipt_duplicate.ts` | 同日重複確認 |
@@ -456,6 +507,7 @@ LINE取込は品名から `acct` を推定し（飲料→アルコール／洗�
 2. **撮影品質** — 影・反射があると確信度不足で登録されないことがあります。
 3. **同日の再送** — 意図せず加算しないよう、重複確認の選択に注意してください。
 4. **トークン** — 店舗別 `LINE_CHANNEL_ACCESS_TOKEN__*` が未設定の場合、共通トークンにフォールバックします。
+5. **利用設定・課金の案内** — 店舗管理者へ連絡し、解析サービスの復旧後に同じ画像を再送します。画像の撮り直しだけでは解消しません。
 
 ---
 

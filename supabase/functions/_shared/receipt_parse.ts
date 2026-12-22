@@ -363,6 +363,12 @@ function formatJapaneseReceiptDateFromIso(iso: string | null): string | null {
   return `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日`
 }
 
+// Retain the OCR evidence only for this in-memory read, never in the expense or sales payload.
+const correctedTaxes = new WeakMap<LineImageReceiptAnalysis, string>()
+export function taxBeforeReceiptCorrection(receipt: LineImageReceiptAnalysis): string | undefined {
+  return correctedTaxes.get(receipt)
+}
+
 export function normalizeLineImageReceiptAnalysis(
   raw: unknown,
   extraTextForPhone?: string | null,
@@ -412,6 +418,7 @@ export function normalizeLineImageReceiptAnalysis(
 
   let grossNum = parseCurrencyAmount(grossSales)
   let taxNum = parseCurrencyAmount(taxAmount)
+  const originalTax = taxNum
   let netNum = parseCurrencyAmount(netSales)
   // 安全網: 純売上と総売上を取り違えて返す事故（実害: 2026-07-19 マルゴグランデで
   // net=¥913,900 / gross=¥830,858 と逆転し、総売上が税抜で登録された）。
@@ -531,7 +538,9 @@ export function normalizeLineImageReceiptAnalysis(
   )
   if (!hasAnyField) return null
 
-  return { storeName, storePhone, date, printedTime, netSales, taxAmount, grossSales, partyCount, guestCount, unitPrice, items, lineItems, taxBreakdown }
+  const result = { storeName, storePhone, date, printedTime, netSales, taxAmount, grossSales, partyCount, guestCount, unitPrice, items, lineItems, taxBreakdown }
+  if (originalTax != null && originalTax !== taxNum) correctedTaxes.set(result, String(originalTax))
+  return result
 }
 
 // ソバージュ専用: レシートの「総売上」には出前（デリバリー）の預かり金が含まれ当店の売上ではないため、

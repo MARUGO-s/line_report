@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import vm from 'node:vm';
 import { PGlite } from '@electric-sql/pglite';
+import { receiptUsageRecorder } from '../supabase/functions/_shared/receipt_sales_gate.ts';
 import { fetchLineQuotaChannels, fetchMonthlyUsage } from '../supabase/functions/_shared/usage_metrics.ts';
 
 test('monthly SQL: >1000 rows, JST boundaries, exclusions, unassigned totals and permissions', async () => {
@@ -100,4 +103,159 @@ test('RPC failure and invalid counts never become 0', async()=>{
   }
   const result=await fetchMonthlyUsage({rpc:async()=>{throw new Error('network')}});
   assert.equal(result.status,'unavailable');
+});
+
+// Run the actual usage page up to event registration, without auth, Chart.js or network.
+function usagePage(savedRates = {}) {
+  const html = readFileSync(new URL('../public/ai-usage.html', import.meta.url), 'utf8');
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .find(match => match[1].includes('function modelUsd('))?.[1];
+  const end = script?.indexOf('dom.periodTabs.addEventListener');
+  assert.ok(end > 0, 'missing usage page script or startup boundary');
+  const nodes = new Map();
+  const document = { getElementById(id) {
+    if (id === 'timeSeriesChart') return null;
+    if (!nodes.has(id)) nodes.set(id, {});
+    return nodes.get(id);
+  } };
+  const context = vm.createContext({ document, window: {}, localStorage: {
+    getItem: key => key === 'line_report_ai_usage_rates_v7' ? JSON.stringify(savedRates) : null,
+  } });
+  const page = vm.runInContext(script.slice(0, end) + '\n({ state, modelUsd, providerUsdAccurate, renderAll, renderTimeSeries })', context);
+  return { ...page, html, markup: id => nodes.get(id).innerHTML };
+}
+
+// Exercise the image entry point's actual recorder wiring without starting Deno or calling a provider.
+async function mtalkImageEvents(count) {
+  const source = readFileSync(new URL('../supabase/functions/_shared/chat_store_file_bridge.ts', import.meta.url), 'utf8');
+  const setup = source.match(/const recordAiUsage = receiptUsageRecorder\([\s\S]*?\n  \)/)?.[0];
+  const firstResponse = source.match(/await recordAiUsage\([^\n]*analyzed\.usage\)/)?.[0];
+  assert.ok(setup && firstResponse, 'missing M-talk image usage wiring');
+  const rows = [];
+  const record = vm.runInNewContext(`(async media => { ${setup}\n${firstResponse} })`, {
+    receiptUsageRecorder, registry: { store_partition_key: 'test' }, openAiModel: 'gpt-6.1-terra',
+    analyzed: { usage: { inputTokens: 1000, outputTokens: 1000, totalTokens: 2000, thinkingTokens: 0 } },
+    supabase: { from: table => ({ insert: row => { assert.equal(table, 'ai_usage_events'); rows.push(row); return { error: null }; } }) },
+  });
+  for (let i = 0; i < count; i++) await record({ lineMessageId: `image-${i}` });
+  assert.equal(rows.length, count);
+  return rows;
+}
+
+test('M-talk image usage is recorded once on its own surface', async () => {
+  const [row] = await mtalkImageEvents(1);
+  assert.equal(row.surface, 'mtalk_image');
+  assert.equal(row.line_message_id, 'image-0');
+  assert.equal(row.total_tokens, 2000);
+});
+
+test('M-talk: ten images increase overall and model costs but not the price of one Web search', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec('create role anon; create role authenticated; create role service_role;');
+    for (const migration of ['20260604030000_ai_usage_events', '20260622180000_ai_usage_model_totals',
+      '20260622190000_ai_usage_surface', '20260709120000_ai_usage_time_series', '20260911020000_ai_usage_cached_tokens']) {
+      await db.exec(readFileSync(new URL(`../supabase/migrations/${migration}.sql`, import.meta.url), 'utf8'));
+    }
+    await db.exec(`insert into ai_usage_events (store_partition_key,surface,provider,model,input_tokens,output_tokens,total_tokens)
+      values ('test','mtalk','perplexity','sonar',1000,1000,2000), ('test','mtalk','groq','openai/gpt-oss-120b',1000,1000,2000)`);
+
+    // Run the admin mapper against the real RPCs, then render its response in the actual usage page.
+    const api = readFileSync(new URL('../supabase/functions/admin-api/index.ts', import.meta.url), 'utf8');
+    const start = api.indexOf('const AI_USAGE_GEMINI_MODEL =');
+    const end = api.indexOf('function asAppError(', start);
+    assert.ok(start >= 0 && end > start);
+    const fetchUsage = vm.runInNewContext(stripTypeScriptTypes(api.slice(start, end)) + '\nfetchAiUsageCostState',
+      { AZURE_FOUNDRY_VISION_MODEL: 'gpt-5.4-nano' });
+    const supabase = { async rpc(name, params) {
+      if (name === 'ai_usage_image_counts') return { data: [] }; // unused legacy counts
+      assert.match(name, /^ai_usage_(token_totals|model_totals|surface_model_totals|time_series)$/);
+      const args = Object.keys(params).map((key, i) => `${key} => $${i + 1}`);
+      return { data: (await db.query(`select * from ${name}(${args.join(',')})`, Object.values(params))).rows };
+    } };
+    const page = usagePage();
+    async function render() {
+      page.state.data = await fetchUsage(supabase, new URL('https://usage.invalid/'));
+      page.renderAll();
+      return page.markup('mtalkBrkBody');
+    }
+    const before = await render();
+    assert.match(before, /Web検索 <strong>1回<\/strong>／検索1回あたり <strong>¥1<\/strong>/);
+    assert.match(before, /openai\/gpt-oss-120b/);
+    assert.match(page.markup('modelBrkBody'), /<tfoot>.*>¥1<.*<\/tfoot>/);
+    await db.query(`insert into ai_usage_events (store_partition_key,surface,provider,model,input_tokens,output_tokens,
+      total_tokens,thinking_tokens,cached_tokens,line_message_id)
+      select store_partition_key,surface,provider,model,input_tokens,output_tokens,total_tokens,thinking_tokens,cached_tokens,line_message_id
+      from jsonb_populate_recordset(null::ai_usage_events,$1::jsonb)`, [JSON.stringify(await mtalkImageEvents(10))]);
+    const after = await render();
+    assert.equal(after, before);
+    assert.equal(page.state.data.openai.event_count, 10);
+    assert.equal(page.providerUsdAccurate('openai'), 0.06);
+    assert.match(page.markup('modelBrkBody'), /<tfoot>.*>¥10<.*<\/tfoot>/);
+    const terra = page.markup('allAiTotalRow').split('<div class="total-card ').find(card => card.includes('>gpt-6.1-terra<'));
+    assert.match(terra, />\$0\.06 \/ 10件</);
+  } finally { await db.close(); }
+});
+
+test('Terra bills cache reads once, independent of Luna settings and Sol long-context rates', () => {
+  const { modelUsd } = usagePage({ openai: { inUsd: 7, outUsd: 11 } });
+  const row = { provider: 'openai', model: 'gpt-6.1-terra', event_count: 1,
+    input_tokens: 100000, output_tokens: 10000, thinking_tokens: 5000 };
+  assert.equal(modelUsd(row), 0.15);
+  assert.equal(modelUsd({ ...row, cached_tokens: 50000 }), 0.1025);
+  assert.equal(modelUsd({ ...row, cached_tokens: -1 }), 0.15);
+  assert.equal(modelUsd({ ...row, cached_tokens: 100001 }), 0.055);
+  assert.equal(modelUsd({ ...row, event_count: 1, input_tokens: 300000, cached_tokens: 50000 }), 0.58);
+  assert.equal(modelUsd({ ...row, event_count: 3, input_tokens: 300000, cached_tokens: 50000 }), 0.3025);
+  assert.equal(modelUsd({ ...row, model: 'gpt-5.6-luna' }), 0.81);
+  assert.equal(modelUsd({ ...row, model: 'gpt-6-luna', cached_tokens: 50000 }), 0.015);
+});
+
+test('Terra, Sol rechecks and historical Luna stay separate in cards, breakdown and daily/monthly totals', () => {
+  const page = usagePage();
+  const cases = [
+    ['gpt-6.1-terra', /売上レシート画像解析・件数確認/, '$1 / $5', '$1.03', '¥159'],
+    ['gpt-6.2-sol', /Journal Report の分析・チャット・確認質問・深掘り統合.*売上.*矛盾.*再照合/, '$2 / $10', '$3.00', '¥465'],
+    ['gpt-6-luna', /過去.*売上レシート画像解析・件数確認/, '$0.1 / $0.5', '$0.15', '¥23'],
+    ['gpt-5.6-luna', /フードコート分析の最終統合/, '$1 / $6', '$1.60', '¥248'],
+    ['gemini-3.1-flash-lite', /レシート通常解析/, '$0.25 / $1.5', '$0.40', '¥62'],
+  ];
+  const models = cases.map(([model]) => ({
+    provider: model.startsWith('gemini') ? 'gemini' : 'openai', model,
+    event_count: 10, input_tokens: 1000000, output_tokens: 100000,
+  }));
+  models[0].cached_tokens = 500000;
+  models.push({ ...models[0], model: 'unknown-legacy' });
+  page.state.data = {
+    models,
+    daily_totals: models.map(m => ({ ...m, period_date: '2026-12-23' })),
+    monthly_totals: models.map(m => ({ ...m, period_date: '2026-12' })),
+  };
+  page.renderAll();
+  const cards = page.markup('allAiTotalRow').split('<div class="total-card ');
+  const breakdown = page.markup('modelBrkBody');
+  const rows = breakdown.match(/<tbody>(.*?)<\/tbody>/)[1].match(/<tr>.*?<\/tr>/g);
+  assert.equal(rows.length, cases.length);
+  for (const [model, usage, rate, usd, jpy] of cases) {
+    const matches = cards.filter(c => c.includes(`>${model}<`));
+    assert.equal(matches.length, 1, model);
+    const card = matches[0];
+    if (model === 'gpt-6.1-terra') assert.match(card, /^openai"><div class="tc-prov">OpenAI \/ GPT-6\.1 Terra</);
+    assert.match(card, usage);
+    assert.ok(card.includes(`>${usd} / 10件<`) && card.includes(`>${jpy}<`), card);
+    const row = rows.find(r => r.includes(`>${model}<`));
+    assert.match(row, usage);
+    assert.ok(row.includes(`>${rate}<`) && row.includes(`>${jpy}<`), row);
+  }
+  assert.equal(page.providerUsdAccurate('openai'), 5.775);
+  assert.match(breakdown, /<tfoot>.*>¥957<.*<\/tfoot>/);
+  assert.doesNotMatch(page.markup('allAiTotalRow'), /unknown-legacy/);
+  for (const [mode, date] of [['day', '2026-12-23'], ['month', '2026-12']]) {
+    page.state.timeSeriesMode = mode;
+    page.renderTimeSeries();
+    const body = page.markup('timeSeriesBody').match(/<tbody>(.*?)<\/tbody>/)[1];
+    assert.deepEqual([...body.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map(m => m[1]),
+      [date, '5,000,000', '500,000', '5,500,000', '¥957']);
+  }
+  assert.equal(/現行本番モデルのみ|現在使用中のAIモデル一覧/.test(page.html), false);
 });

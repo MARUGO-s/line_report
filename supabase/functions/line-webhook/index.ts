@@ -8,7 +8,8 @@ import {
   resolveChannelAccessToken,
   resolveGeminiApiKey,
   resolveReceiptGeminiFlashModel,
-  resolveReceiptGeminiFlashLiteModel,
+  resolveReceiptOpenAiApiKey,
+  resolveReceiptOpenAiModel,
   resolveReceiptGeminiModel,
 } from '../_shared/line_client.ts'
 import {
@@ -17,8 +18,7 @@ import {
 import { attemptReceiptRegistration } from '../_shared/receipt_save_flow.ts'
 import {
   applyBarPelotaSettlementCounts,
-  BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
-  BAR_PELOTA_RECEIPT_COUNTS_RETRY_MESSAGE,
+  barPelotaCountsFailureMessage,
   isBarPelotaReceiptStore,
   verifyBarPelotaSettlementCounts,
 } from '../_shared/barpelota_receipt.ts'
@@ -71,7 +71,8 @@ import {
   resolveReceiptDateIsoForPersist,
 } from '../_shared/receipt_parse.ts'
 import { RECEIPT_ANALYSIS_CONFIDENCE_MIN } from '../_shared/receipt_types.ts'
-import { analyzeExpenseReceiptWithAzureFoundry, analyzeLineImageWithAzureFoundry, analyzeLineImageWithClaude, analyzeLineImageWithGemini, AZURE_FOUNDRY_VISION_MODEL, needsGeminiProPettyCashReview, shouldFallbackLineImageVisionFailure, type LineImageVisionUsage } from '../_shared/receipt_vision.ts'
+import { analyzeExpenseReceiptWithAzureFoundry, analyzeLineImageWithAzureFoundry, analyzeLineImageWithClaude, analyzeLineImageWithGemini, analyzeLineImageWithOpenAI, AZURE_FOUNDRY_VISION_MODEL, needsGeminiProPettyCashReview, shouldFallbackLineImageVisionFailure, RECEIPT_REVIEW_MODEL } from '../_shared/receipt_vision.ts'
+import { receiptUsageRecorder, reviewSaleBeforeSave, SALE_REVIEW_HOLD_MESSAGE } from '../_shared/receipt_sales_gate.ts'
 import {
   combineStoreReceiptPromptAdditions,
   EXPENSE_RECEIPT_PROMPT_ADDITION,
@@ -1325,6 +1326,7 @@ async function shouldSendAnalyzingNotice(
 async function processReceiptImageEvent(
   registry: StoreRegistryRow,
   event: LineEvent,
+  initialTerraDeadlineMs: number,
   suppressAll = false,          // bot_reply_hard_mute_enabled: 一切返信しない
   suppressReceiptReply = false, // !image_analysis_reply_enabled: レシート結果のみ返信しない
   suppressNonReceiptReply = false, // !non_receipt_image_reply_enabled: 非レシート画像の返信のみ抑止
@@ -1381,35 +1383,17 @@ async function processReceiptImageEvent(
 
   const receiptGeminiModel = resolveReceiptGeminiModel()
   const receiptGeminiFlashModel = resolveReceiptGeminiFlashModel()
-  // 売上の日計・精算レシートはFlash Liteを通常経路にする。
+  // 売上の日計・精算レシートはTerraを通常経路にする。
   // 小口用のFlash/Pro経路は従来どおり別モデルのまま維持する。
-  const normalReceiptGeminiModel = resolveReceiptGeminiFlashLiteModel()
+  const normalReceiptOpenAiModel = resolveReceiptOpenAiModel()
+  const receiptOpenAiKey = resolveReceiptOpenAiApiKey()
   const AZURE_RECEIPT_MODEL = azureFoundryDeployment
 
   // AI使用料ページの「実測」表示用に、APIが返した実測トークンを1行記録する。
   // best-effort: 失敗してもレシート処理は止めない（売上登録・返信が最優先）。
-  const recordAiUsage = async (
-    provider: 'azure_openai' | 'gemini' | 'claude',
-    model: string,
-    usage: LineImageVisionUsage | null | undefined,
-  ): Promise<void> => {
-    if (!usage) return
-    try {
-      const { error: usageErr } = await supabase.from('ai_usage_events').insert({
-        store_partition_key: registry.store_partition_key,
-        provider,
-        model,
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        thinking_tokens: usage.thinkingTokens,
-        total_tokens: usage.totalTokens,
-        line_message_id: lineMessageId,
-      })
-      if (usageErr) console.error('ai_usage_events insert failed:', usageErr.message)
-    } catch (e) {
-      console.error('ai_usage_events insert threw:', (e instanceof Error ? e.message : String(e)).slice(0, 200))
-    }
-  }
+  const recordAiUsage = receiptUsageRecorder(
+    row => supabase.from('ai_usage_events').insert(row), registry.store_partition_key, lineMessageId,
+  )
 
   // 経費(小口)専用の再解析（独立経路）: 売上(精算)解析プロンプトには一切手を入れず、
   // 経費専用の追記(EXPENSE_RECEIPT_PROMPT_ADDITION)で line_items・小計/外税 を取得する。
@@ -1500,21 +1484,25 @@ async function processReceiptImageEvent(
 
   let analyzed: Awaited<ReturnType<typeof analyzeLineImageWithGemini>> | Awaited<ReturnType<typeof analyzeLineImageWithAzureFoundry>>
 
-  // 全店舗の通常レシートは Gemini Flash Lite を最初の画像解析として使う。
-  // Gemini障害時だけ Azure Foundry nano、さらに失敗時だけClaudeへ退避する。
-  analyzed = await analyzeLineImageWithGemini(
+  // 全店舗の売上レシートは、既存の店舗別ルールを保ってTerraで解析する。
+  // OpenAI障害時だけAzure Foundry、さらに失敗時だけClaudeへ退避する。
+  analyzed = await analyzeLineImageWithOpenAI(
     receiptImage.bytes,
     receiptImage.contentType,
     lineMessageId,
-    resolveGeminiApiKey(),
+    receiptOpenAiKey,
     receiptPromptAddition,
-    normalReceiptGeminiModel,
+    normalReceiptOpenAiModel,
+    undefined,
+    undefined,
+    initialTerraDeadlineMs,
   )
-  await recordAiUsage('gemini', normalReceiptGeminiModel, analyzed.usage)
+  await recordAiUsage('openai', normalReceiptOpenAiModel, analyzed.usage)
 
-  if (!analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure)) {
+  const receiptOpenAiUnavailable = !analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure)
+  if (receiptOpenAiUnavailable) {
     console.error(
-      `[receipt_analysis_fallback] Gemini Flash Lite failed; retrying with Azure Foundry (store=${registry.store_partition_key}, msg=${lineMessageId}, stage=${analyzed.failure?.stage ?? 'unknown'})`,
+      `[receipt_analysis_fallback] OpenAI receipt analysis failed; retrying with Azure Foundry (store=${registry.store_partition_key}, msg=${lineMessageId}, stage=${analyzed.failure?.stage ?? 'unknown'})`,
     )
     const fallback = await analyzeLineImageWithAzureFoundry(
       receiptImage.bytes,
@@ -1546,7 +1534,7 @@ async function processReceiptImageEvent(
   }
 
   // マルゴエス／ソバージュの日計精算レポートは、画像下部の人数・組数が小さく、売上金額だけ読めても
-  // 二つの数値を落とすことがある。欠損時だけ Gemini Flash Lite に数値部分を再確認させ、
+  // 二つの数値を落とすことがある。欠損時だけTerraに数値部分を再確認させ、
   // 初回で正しく読めた金額・日付・店名はそのまま保持する。
   const initialReceipt = analyzed.analysis?.receipt ?? null
   const receiptStoreKey = String(registry.store_partition_key ?? '').toLowerCase()
@@ -1568,15 +1556,15 @@ async function processReceiptImageEvent(
       '',
       countRetryInstruction,
     ].join('\n')
-    const countRetry = await analyzeLineImageWithGemini(
+    const countRetry = await analyzeLineImageWithOpenAI(
       receiptImage.bytes,
       receiptImage.contentType,
       `${lineMessageId}#footer-counts`,
-      resolveGeminiApiKey(),
+      receiptOpenAiKey,
       countRetryPrompt,
-      normalReceiptGeminiModel,
+      normalReceiptOpenAiModel,
     )
-    await recordAiUsage('gemini', normalReceiptGeminiModel, countRetry.usage)
+    await recordAiUsage('openai', normalReceiptOpenAiModel, countRetry.usage)
     const retriedReceipt = countRetry.analysis?.receipt ?? null
     if (retriedReceipt && (String(retriedReceipt.partyCount ?? '').trim() || String(retriedReceipt.guestCount ?? '').trim())) {
       analyzed = {
@@ -1610,15 +1598,15 @@ async function processReceiptImageEvent(
       '【印字時刻の再確認。最優先】このバー・ペロタの精算票は、見出し「精算」の直下に「YYYY-MM-DD HH:MM:SS」の日時が必ずある。',
       '日付と時刻を別々に出力すること。例: 「2026-07-11 00:12:02」なら receipt.date="2026-07-11"、receipt_time="00:12:02"。00:00〜04:59 は前日の営業日に登録するため、時刻の省略は絶対にしない。',
     ].join('\n')
-    const timeRetry = await analyzeLineImageWithGemini(
+    const timeRetry = await analyzeLineImageWithOpenAI(
       receiptImage.bytes,
       receiptImage.contentType,
       `${lineMessageId}#printed-time`,
-      resolveGeminiApiKey(),
+      receiptOpenAiKey,
       timeRetryPrompt,
-      normalReceiptGeminiModel,
+      normalReceiptOpenAiModel,
     )
-    await recordAiUsage('gemini', normalReceiptGeminiModel, timeRetry.usage)
+    await recordAiUsage('openai', normalReceiptOpenAiModel, timeRetry.usage)
     const retriedReceipt = timeRetry.analysis?.receipt ?? null
     if (retriedReceipt?.printedTime) {
       analyzed = {
@@ -1653,15 +1641,15 @@ async function processReceiptImageEvent(
       '必ず kind="receipt" を出力し、receipt に読み取れる主要項目（store_name, date, net_sales=純売上, gross_sales=合計/税込, party_count=総取引数, guest_count=客数 など）を入れること。',
       '反射・光・かすれがあっても、読める数値だけでも receipt に入れて kind=receipt を維持し、receipt_confidence は 0.6 以上にする。',
     ].join('\n')
-    const forcedRetry = await analyzeLineImageWithGemini(
+    const forcedRetry = await analyzeLineImageWithOpenAI(
       receiptImage.bytes,
       receiptImage.contentType,
       lineMessageId,
-      resolveGeminiApiKey(),
+      receiptOpenAiKey,
       forcedReceiptPrompt,
-      normalReceiptGeminiModel,
+      normalReceiptOpenAiModel,
     )
-    await recordAiUsage('gemini', normalReceiptGeminiModel, forcedRetry.usage)
+    await recordAiUsage('openai', normalReceiptOpenAiModel, forcedRetry.usage)
     if (forcedRetry.analysis?.receipt) analyzed = forcedRetry
   }
 
@@ -1875,17 +1863,29 @@ async function processReceiptImageEvent(
     parsedReceipt.storePhone,
     registry.receipt_phones,
   )
+  // Sol の追加通信は受信から50秒まで。初回解析の30秒枠・退避先の期限は変更しない。
+  const reviewDeadlineMs = initialTerraDeadlineMs + 20_000
   const settlementCounts = currentStoreMatched && isBarPelota
     ? await verifyBarPelotaSettlementCounts(
       parsedReceipt,
       receiptImage,
       `${lineMessageId}#settlement-counts`,
-      resolveGeminiApiKey(),
-      normalReceiptGeminiModel,
+      '',
+      '',
+      {
+        openai: { apiKey: receiptOpenAiKey, model: normalReceiptOpenAiModel },
+        azure: {
+          projectEndpoint: azureFoundryProjectEndpoint,
+          apiKey: azureFoundryApiKey,
+          deployment: azureFoundryDeployment,
+        },
+        openaiUnavailable: receiptOpenAiUnavailable,
+        reviewDeadlineMs,
+      },
     )
     : null
   for (const usage of settlementCounts?.usages ?? []) {
-    await recordAiUsage('gemini', normalReceiptGeminiModel, usage)
+    await recordAiUsage(usage.provider, usage.model, usage)
   }
 
   // 日次精算票を確認できた場合は売上へ進む。単独のレジ出金伝票は小口現金に案内する。
@@ -1906,14 +1906,15 @@ async function processReceiptImageEvent(
     }
   }
 
-  const receipt = settlementCounts
+  let receipt = settlementCounts
     ? applyBarPelotaSettlementCounts(parsedReceipt, settlementCounts)
     : parsedReceipt
   if (!receipt) {
+    console.warn('[barpelota_receipt_counts_held]', settlementCounts?.diagnostics ?? { reason: 'unknown' })
     if (receiptReplyToken) {
       await replyLineText(
         receiptReplyToken,
-        settlementCounts?.providerFailed ? BAR_PELOTA_RECEIPT_COUNTS_RETRY_MESSAGE : BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
+        barPelotaCountsFailureMessage(settlementCounts ?? { providerFailed: false }),
         accessToken,
         webhookReplyLog(registry, roomId, 'barpelota_receipt_counts_held'),
       )
@@ -1936,6 +1937,27 @@ async function processReceiptImageEvent(
     return { saved: false, replied: !!receiptReplyToken, reason: 'low_confidence' }
   }
 
+  let reviewed = settlementCounts?.reviewed === true
+  if (currentStoreMatched) {
+    const review = await reviewSaleBeforeSave({
+      receipt, original: initialReceipt ?? receiptRaw, storeKey: receiptStoreKey,
+      bytes: receiptImage.bytes, contentType: receiptImage.contentType, fileName: lineMessageId,
+      apiKey: receiptOpenAiKey, deadlineMs: reviewDeadlineMs,
+      countsAlreadyReviewed: settlementCounts?.reviewed === true,
+      priorCounts: needsFooterCountRetry && initialReceipt ? initialReceipt : undefined,
+      priorDate: needsPrintedTimeRetry ? receiptAfterFooterRetry?.date : undefined,
+    })
+    await recordAiUsage('openai', RECEIPT_REVIEW_MODEL, review.usage)
+    if (!review.receipt) {
+      if (receiptReplyToken) {
+        await replyLineText(receiptReplyToken, SALE_REVIEW_HOLD_MESSAGE, accessToken,
+          webhookReplyLog(registry, roomId, 'receipt_conflict_held'))
+      }
+      return { saved: false, replied: !!receiptReplyToken, reason: 'receipt_conflict_held' }
+    }
+    reviewed ||= review.reviewed
+    receipt = review.receipt
+  }
   const receiptDateIso = resolveReceiptDateIsoForPersist(receipt.date)
   const userId = event.source?.userId ? String(event.source.userId) : null
   const parsedStoreName = resolveParsedStoreNameForDisplay(receipt.storeName)
@@ -1946,7 +1968,7 @@ async function processReceiptImageEvent(
     user_id: userId,
     receipt_date: receiptDateIso,
     receipt_payload: receipt,
-    summary_text: analyzed.analysis.summary ?? null,
+    summary_text: reviewed ? null : analyzed.analysis.summary ?? null,
     store_display_name: storeDisplayName,
     sender_display_name: null as string | null,
   }
@@ -2310,6 +2332,7 @@ async function cleanupUploadedKnowledgeFile(storagePath: string): Promise<void> 
 }
 
 Deno.serve(async (req) => {
+  const initialTerraDeadlineMs = Date.now() + 30_000 // 同じWebhook内の先行イベント・画像準備を含む。
   const supabase = createServiceClient()
   if (!supabase) {
     return jsonResponse({ ok: false, error: 'Server misconfigured' }, 500)
@@ -2620,6 +2643,7 @@ Deno.serve(async (req) => {
         const result = await processReceiptImageEvent(
           registry as StoreRegistryRow,
           event,
+          initialTerraDeadlineMs,
           roomHardMuted,
           suppressReceiptReply,
           suppressNonReceiptReply,
