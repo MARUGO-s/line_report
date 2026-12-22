@@ -3,15 +3,17 @@
  * - #メモ なし: メディア閲覧へ保存し、画像ならレシート解析して内容を返す
  * - #メモ 引用: 知識ベース登録後にメディア閲覧の複製を消す
  */
-import { resolveGeminiApiKey, resolveReceiptGeminiFlashLiteModel } from './line_client.ts'
+import { resolveReceiptOpenAiApiKey, resolveReceiptOpenAiModel } from './line_client.ts'
 import { removeRoomMediaByMessageId, saveMediaBytesToLibrary } from './line_media_store.ts'
 import {
   analyzeLineImageWithAzureFoundry,
   analyzeLineImageWithClaude,
-  analyzeLineImageWithGemini,
+  analyzeLineImageWithOpenAI,
   AZURE_FOUNDRY_VISION_MODEL,
+  RECEIPT_REVIEW_MODEL,
   shouldFallbackLineImageVisionFailure,
 } from './receipt_vision.ts'
+import { receiptUsageRecorder, reviewSaleBeforeSave, SALE_REVIEW_HOLD_MESSAGE } from './receipt_sales_gate.ts'
 import {
   applySauvageNetSalesAsGrossSales,
   computeReceiptHeuristicConfidence,
@@ -26,8 +28,7 @@ import {
 import { attemptReceiptRegistration } from './receipt_save_flow.ts'
 import {
   applyBarPelotaSettlementCounts,
-  BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
-  BAR_PELOTA_RECEIPT_COUNTS_RETRY_MESSAGE,
+  barPelotaCountsFailureMessage,
   isBarPelotaReceiptStore,
   verifyBarPelotaSettlementCounts,
 } from './barpelota_receipt.ts'
@@ -299,8 +300,9 @@ export async function processStoreRoomImageLikeLine(
   })
 
   const registry = await loadStoreRegistryRow(supabase, params.storeKey)
-  const geminiKey = resolveGeminiApiKey()
-  if (!registry || !geminiKey) {
+  const openAiKey = resolveReceiptOpenAiApiKey()
+  const openAiModel = resolveReceiptOpenAiModel()
+  if (!registry) {
     return {
       text: media.saved
         ? '画像をメディア閲覧に保存しました。'
@@ -309,11 +311,15 @@ export async function processStoreRoomImageLikeLine(
     }
   }
 
+  // 'mtalk' は雑談AIの検索単価に使うため、画像解析は別用途で記録する。
+  const recordAiUsage = receiptUsageRecorder(
+    row => supabase.from('ai_usage_events').insert(row), registry.store_partition_key, media.lineMessageId, 'mtalk_image',
+  )
   const receiptPrompt = combineStoreReceiptPromptAdditions(
     resolveBuiltinStoreReceiptPrompt(registry.store_partition_key),
     await fetchStoreReceiptAnalysisPromptAddition(supabase, registry.store_partition_key),
   )
-  // 画像を外部AIへ送る回数は従来どおり1回のまま。既存のレシート解析JSONへ
+  // 初回の画像分類は1回。既存のレシート解析JSONへ
   // menu分岐を加え、Journal Report資料画面と同じ共通・メニュー・店舗専用規約を
   // 同じプロンプト内の独立ブロックとして渡す。
   const menuPrompt = [
@@ -335,18 +341,21 @@ export async function processStoreRoomImageLikeLine(
   const receiptImage = isBarPelota
     ? await prepareBarPelotaReceiptImage(params.bytes, imageContentType)
     : { bytes: params.bytes, contentType: imageContentType }
-  let analyzed = await analyzeLineImageWithGemini(
+  console.info('[receipt_analysis_model]', { provider: 'openai', model: openAiModel })
+  let analyzed = await analyzeLineImageWithOpenAI(
     receiptImage.bytes,
     receiptImage.contentType,
     media.lineMessageId,
-    geminiKey,
+    openAiKey,
     prompt,
-    resolveReceiptGeminiFlashLiteModel(),
+    openAiModel,
   )
-  if (!analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure)) {
-    const azureEndpoint = String(Deno.env.get('AZURE_FOUNDRY_PROJECT_ENDPOINT') ?? '').trim()
-    const azureKey = String(Deno.env.get('AZURE_FOUNDRY_API_KEY') ?? '').trim()
-    const azureDeployment = String(Deno.env.get('AZURE_FOUNDRY_VISION_DEPLOYMENT') ?? '').trim() || AZURE_FOUNDRY_VISION_MODEL
+  await recordAiUsage('openai', openAiModel, analyzed.usage)
+  const azureEndpoint = String(Deno.env.get('AZURE_FOUNDRY_PROJECT_ENDPOINT') ?? '').trim()
+  const azureKey = String(Deno.env.get('AZURE_FOUNDRY_API_KEY') ?? '').trim()
+  const azureDeployment = String(Deno.env.get('AZURE_FOUNDRY_VISION_DEPLOYMENT') ?? '').trim() || AZURE_FOUNDRY_VISION_MODEL
+  const receiptOpenAiUnavailable = !analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure)
+  if (receiptOpenAiUnavailable) {
     if (azureEndpoint && azureKey) {
       const fallback = await analyzeLineImageWithAzureFoundry(
         receiptImage.bytes,
@@ -357,6 +366,7 @@ export async function processStoreRoomImageLikeLine(
         azureDeployment,
         prompt,
       )
+      await recordAiUsage('azure_openai', azureDeployment, fallback.usage)
       if (fallback.analysis || fallback.failure) analyzed = fallback
     }
     if (!analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure) && resolveClaudeApiKey()) {
@@ -368,6 +378,7 @@ export async function processStoreRoomImageLikeLine(
         prompt,
         'claude-haiku-4-5',
       )
+      await recordAiUsage('claude', 'claude-haiku-4-5', claude.usage)
       if (claude.analysis || claude.failure) analyzed = claude
     }
   }
@@ -384,20 +395,21 @@ export async function processStoreRoomImageLikeLine(
     let menuKnowledge = menuKnowledgeFromLineImageAnalysis(analyzedResult)
     // Journal資料画面と同じ品質ゲート。非メニュー画像には追加AIを
     // 呼ばず、1回目がメニューと判定された上で価格・商品が不足する時だけ
-    // 同じGeminiに1回再確認させる。失敗時は初回結果を捨てない。
+    // 同じTerraに1回再確認させる。失敗時は初回結果を捨てない。
     if (menuKnowledge?.needs_review) {
       const retryPrompt = [
         menuPrompt,
         '【メニュー品質再確認】前回は価格付き商品が不足しました。画像を区画・セルごとに再走査し、読める全商品の商品名・価格種別・価格・説明をmenu_itemsへ対応付けてください。読めない値は推測せずnullとextraction_notesにしてください。',
       ].join('\n\n').slice(0, STORE_RECEIPT_PROMPT_MAX_CHARS)
-      const retry = await analyzeLineImageWithGemini(
+      const retry = await analyzeLineImageWithOpenAI(
         params.bytes,
         params.contentType || 'image/jpeg',
         `${media.lineMessageId}-menu-retry`,
-        geminiKey,
+        openAiKey,
         retryPrompt,
-        resolveReceiptGeminiFlashLiteModel(),
+        openAiModel,
       )
+      await recordAiUsage('openai', openAiModel, retry.usage)
       menuKnowledge = preferMenuKnowledgeResult(
         menuKnowledge,
         menuKnowledgeFromLineImageAnalysis(retry.analysis),
@@ -454,18 +466,37 @@ export async function processStoreRoomImageLikeLine(
       parsedReceipt,
       receiptImage,
       `${media.lineMessageId}#settlement-counts`,
-      geminiKey,
-      resolveReceiptGeminiFlashLiteModel(),
+      '',
+      '',
+      {
+        openai: { apiKey: openAiKey, model: openAiModel },
+        azure: { projectEndpoint: azureEndpoint, apiKey: azureKey, deployment: azureDeployment },
+        openaiUnavailable: receiptOpenAiUnavailable,
+      },
     )
     : null
-  const receipt = settlementCounts ? applyBarPelotaSettlementCounts(parsedReceipt, settlementCounts) : parsedReceipt
+  for (const usage of settlementCounts?.usages ?? []) {
+    await recordAiUsage(usage.provider, usage.model, usage)
+  }
+  let receipt = settlementCounts ? applyBarPelotaSettlementCounts(parsedReceipt, settlementCounts) : parsedReceipt
   if (!receipt) {
+    console.warn('[barpelota_receipt_counts_held]', settlementCounts?.diagnostics ?? { reason: 'unknown' })
     return {
-      text: settlementCounts?.providerFailed ? BAR_PELOTA_RECEIPT_COUNTS_RETRY_MESSAGE : BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
+      text: barPelotaCountsFailureMessage(settlementCounts ?? { providerFailed: false }),
       kind: 'error',
     }
   }
 
+  const review = await reviewSaleBeforeSave({
+    receipt, original: receiptRaw, storeKey: registry.store_partition_key,
+    bytes: receiptImage.bytes, contentType: receiptImage.contentType, fileName: media.lineMessageId,
+    apiKey: openAiKey, countsAlreadyReviewed: settlementCounts?.reviewed === true,
+  })
+  await recordAiUsage('openai', RECEIPT_REVIEW_MODEL, review.usage)
+  if (!review.receipt) {
+    return { text: SALE_REVIEW_HOLD_MESSAGE, kind: 'error' }
+  }
+  receipt = review.receipt
   const receiptDateIso = resolveReceiptDateIsoForPersist(receipt.date)
   const result = await attemptReceiptRegistration(supabase, registry, {
     line_message_id: media.lineMessageId,
@@ -473,7 +504,7 @@ export async function processStoreRoomImageLikeLine(
     user_id: params.senderUserId || null,
     receipt_date: receiptDateIso,
     receipt_payload: receipt,
-    summary_text: analyzedResult.summary ?? null,
+    summary_text: review.reviewed || settlementCounts?.reviewed ? null : analyzedResult.summary ?? null,
     store_display_name: storeDisplayName,
     sender_display_name: params.senderName,
   })

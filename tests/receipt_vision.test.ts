@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   analyzeLineImageWithAzureFoundry,
   analyzeLineImageWithGroqScout,
+  analyzeLineImageWithOpenAI,
   encodeVisionImageBase64,
   isTransientLineImageVisionFailure,
   needsGeminiProPettyCashReview,
+  OPENAI_RECEIPT_VISION_MODEL,
+  requestAzureFoundryVisionText,
+  requestOpenAIVisionText,
   shouldFallbackLineImageVisionFailure,
 } from "../supabase/functions/_shared/receipt_vision.ts";
 import {
+  buildReceiptVisionSystemPrompt,
   EXPENSE_RECEIPT_PROMPT_ADDITION,
   resolveBuiltinStoreReceiptPrompt,
   STORE_RECEIPT_PROMPT_MAX_CHARS,
@@ -341,6 +347,528 @@ test("Azure Foundry image analysis stops after its bounded timeout", async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+function requestSyntheticAzureVisionText(
+  systemPrompt = 'Return only JSON with a synthetic test result.',
+  detailImage?: { bytes: Uint8Array; contentType: string },
+) {
+  return requestAzureFoundryVisionText(
+    new Uint8Array([1, 2, 3]),
+    "image/jpeg",
+    "synthetic.jpg",
+    "https://example.services.ai.azure.com/api/projects/test/",
+    "test-key",
+    systemPrompt,
+    "test-deployment",
+    250,
+    512,
+    detailImage,
+    0,
+  );
+}
+
+test("Azure text requests preserve a dedicated prompt and original/detail image order", async (t) => {
+  let requestUrl = "";
+  let requestBody: Record<string, unknown> | null = null;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    requestUrl = String(input);
+    requestBody = JSON.parse(String(init?.body ?? "{}"));
+    return new Response(JSON.stringify({
+      status: "completed",
+      output: [{
+        type: "message",
+        status: "completed",
+        content: [{ type: "output_text", text: '{"synthetic":true}' }],
+      }],
+      usage: {
+        input_tokens: 13,
+        output_tokens: 5,
+        total_tokens: 18,
+        output_tokens_details: { reasoning_tokens: 2 },
+      },
+    }), { status: 200 });
+  });
+
+  const prompt = "専用テスト用の確認結果だけを JSON で返してください。";
+  const result = await requestSyntheticAzureVisionText(prompt, {
+    bytes: new Uint8Array([4, 5, 6]),
+    contentType: "image/png",
+  });
+
+  assert.equal(requestUrl, "https://example.services.ai.azure.com/api/projects/test/openai/v1/responses");
+  assert.equal(requestBody?.instructions, prompt);
+  assert.equal(requestBody?.model, "test-deployment");
+  assert.equal(requestBody?.max_output_tokens, 512);
+  const input = requestBody?.input as Array<{
+    content: Array<{ type: string; image_url?: string; detail?: string }>;
+  }>;
+  assert.deepEqual(input[0].content.filter((part) => part.type === "input_image"), [
+    { type: "input_image", image_url: "data:image/jpeg;base64,AQID", detail: "high" },
+    { type: "input_image", image_url: "data:image/png;base64,BAUG", detail: "high" },
+  ]);
+  assert.deepEqual(result, {
+    content: '{"synthetic":true}',
+    failure: null,
+    usage: { inputTokens: 13, outputTokens: 5, totalTokens: 18, thinkingTokens: 2 },
+  });
+});
+
+test("Azure text requests return HTTP 402 without retrying the same provider", async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    attempts += 1;
+    return new Response("PROVIDER_BODY_MUST_NOT_LEAK", { status: 402 });
+  });
+
+  const result = await requestSyntheticAzureVisionText();
+
+  assert.equal(attempts, 1);
+  assert.equal(result.content, null);
+  assert.equal(result.failure?.stage, "azure_foundry_http_error");
+  assert.equal(result.failure?.httpStatus, 402);
+  assert.doesNotMatch(result.failure?.message ?? "", /PROVIDER_BODY_MUST_NOT_LEAK/);
+  assert.equal(shouldFallbackLineImageVisionFailure(result.failure), true);
+});
+
+test("Azure text requests retry a transient HTTP 503 once and retain the successful output", async (t) => {
+  const requestBodies: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: string | URL | Request, init?: RequestInit) => {
+    requestBodies.push(String(init?.body));
+    if (requestBodies.length === 1) return new Response("unavailable", { status: 503 });
+    return new Response(JSON.stringify({
+      status: "completed",
+      output_text: '{"synthetic":true}',
+      usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
+    }), { status: 200 });
+  });
+
+  const result = await requestSyntheticAzureVisionText();
+
+  assert.equal(requestBodies.length, 2);
+  assert.equal(requestBodies[0], requestBodies[1]);
+  assert.equal(result.content, '{"synthetic":true}');
+  assert.equal(result.failure, null);
+  assert.deepEqual(result.usage, {
+    inputTokens: 7, outputTokens: 3, totalTokens: 10, thinkingTokens: null,
+  });
+});
+
+test("Azure text requests classify invalid JSON and interrupted response bodies as failures", async (t) => {
+  await t.test("malformed response JSON", async (subtest) => {
+    subtest.mock.method(globalThis, "fetch", async () => new Response('{"output":', { status: 200 }));
+    const result = await requestSyntheticAzureVisionText();
+    assert.equal(result.content, null);
+    assert.equal(result.failure?.stage, "azure_foundry_invalid_json");
+  });
+
+  await t.test("response body read rejection", async (subtest) => {
+    subtest.mock.method(globalThis, "fetch", async () => {
+      const response = new Response("", { status: 200 });
+      response.json = async () => { throw new TypeError("PROVIDER_BODY_MUST_NOT_LEAK"); };
+      return response;
+    });
+    const result = await requestSyntheticAzureVisionText();
+    assert.equal(result.content, null);
+    assert.equal(result.failure?.stage, "azure_foundry_network_error");
+    assert.doesNotMatch(result.failure?.message ?? "", /PROVIDER_BODY_MUST_NOT_LEAK/);
+  });
+});
+
+test("Azure text requests reject empty, incomplete, or refused output and preserve usage", async (t) => {
+  const cases = [
+    {
+      name: "empty completed response",
+      payload: { status: "completed", output: [] },
+      stage: "azure_foundry_empty_content",
+    },
+    {
+      name: "incomplete response with otherwise valid JSON text",
+      payload: {
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output_text: '{"synthetic":true}',
+      },
+      stage: "azure_foundry_incomplete_response",
+    },
+    {
+      name: "incomplete message inside a completed response",
+      payload: {
+        status: "completed",
+        output: [{
+          type: "message",
+          status: "incomplete",
+          content: [{ type: "output_text", text: '{"synthetic":true}' }],
+        }],
+      },
+      stage: "azure_foundry_incomplete_response",
+    },
+    {
+      name: "refusal alongside otherwise valid JSON text",
+      payload: {
+        status: "completed",
+        output_text: '{"synthetic":true}',
+        output: [{
+          type: "message",
+          status: "completed",
+          content: [{ type: "refusal", refusal: "Synthetic refusal." }],
+        }],
+      },
+      stage: "azure_foundry_refusal",
+    },
+  ];
+  for (const { name, payload, stage } of cases) {
+    await t.test(name, async (subtest) => {
+      subtest.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({
+        ...payload,
+        usage: { input_tokens: 13, output_tokens: 5, total_tokens: 18 },
+      }), { status: 200 }));
+      const result = await requestSyntheticAzureVisionText();
+      assert.equal(result.content, null);
+      assert.equal(result.failure?.stage, stage);
+      assert.deepEqual(result.usage, {
+        inputTokens: 13, outputTokens: 5, totalTokens: 18, thinkingTokens: null,
+      });
+    });
+  }
+});
+
+test("Azure text requests keep the timeout active while reading the response body", { timeout: 2500 }, async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (_input: string | URL | Request, init?: RequestInit) => {
+    attempts += 1;
+    const response = new Response("", { status: 200 });
+    response.json = () => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        reject(new DOMException("aborted", "AbortError"));
+      }, { once: true });
+    });
+    return response;
+  });
+
+  const result = await requestSyntheticAzureVisionText();
+
+  assert.equal(attempts, 2);
+  assert.equal(result.content, null);
+  assert.equal(result.failure?.stage, "azure_foundry_timeout");
+});
+
+function requestSyntheticOpenAIVisionText(
+  systemPrompt = "Return only JSON with a synthetic test result.",
+  detailImage?: { bytes: Uint8Array; contentType: string },
+) {
+  return requestOpenAIVisionText(
+    new Uint8Array([1, 2, 3]), "image/jpeg", "synthetic.jpg", "test-openai-key",
+    systemPrompt, undefined, 250, 512, detailImage, 0,
+  );
+}
+
+test("Sol conflict review is single-shot even on a transient HTTP failure", async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    attempts++;
+    assert.equal(JSON.parse(init.body).model, "gpt-6.2-sol");
+    return new Response(null, { status: 503 });
+  });
+  const r = await requestOpenAIVisionText(new Uint8Array([1]), "image/png", "sample.png",
+    "test-openai-key", "Return JSON", "gpt-6.2-sol");
+  assert.equal(r.content, null);
+  assert.equal(r.failure?.stage, "openai_http_error");
+  assert.equal(attempts, 1);
+});
+
+test("OpenAI Terra sends the dedicated prompt and two ordered images through non-stored Responses JSON", async (t) => {
+  let requestUrl = "";
+  let requestHeaders: Headers | null = null;
+  let requestBody: Record<string, unknown> | null = null;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    requestUrl = String(input);
+    requestHeaders = new Headers(init?.headers);
+    requestBody = JSON.parse(String(init?.body ?? "{}"));
+    return Response.json({
+      status: "completed",
+      output: [{
+        type: "message", status: "completed",
+        content: [{ type: "output_text", text: '{"synthetic":true}' }],
+      }],
+      usage: { input_tokens: 13, output_tokens: 5, total_tokens: 18, output_tokens_details: { reasoning_tokens: 2 } },
+    });
+  });
+
+  const prompt = "件数確認の専用テスト用 JSON だけを返してください。";
+  const result = await requestSyntheticOpenAIVisionText(prompt, {
+    bytes: new Uint8Array([4, 5, 6]), contentType: "image/png",
+  });
+
+  assert.equal(requestUrl, "https://api.openai.com/v1/responses");
+  assert.equal(requestHeaders?.get("authorization"), "Bearer test-openai-key");
+  assert.equal(requestHeaders?.get("api-key"), null);
+  assert.equal(OPENAI_RECEIPT_VISION_MODEL, "gpt-6.1-terra");
+  assert.equal(requestBody?.model, "gpt-6.1-terra");
+  assert.equal(requestBody?.instructions, prompt);
+  assert.equal(requestBody?.store, false);
+  assert.deepEqual(requestBody?.reasoning, { effort: "low" });
+  assert.deepEqual(requestBody?.text, { format: { type: "json_object" } });
+  assert.equal(requestBody?.max_output_tokens, 512);
+  const input = requestBody?.input as Array<{
+    content: Array<{ type: string; image_url?: string; detail?: string }>;
+  }>;
+  assert.deepEqual(input[0].content.filter((part) => part.type === "input_image"), [
+    { type: "input_image", image_url: "data:image/jpeg;base64,AQID", detail: "high" },
+    { type: "input_image", image_url: "data:image/png;base64,BAUG", detail: "high" },
+  ]);
+  assert.deepEqual(result, {
+    content: '{"synthetic":true}', failure: null,
+    usage: { inputTokens: 13, outputTokens: 5, totalTokens: 18, thinkingTokens: 2 },
+  });
+});
+
+test("OpenAI Terra receipt analysis preserves the existing common and store-specific rules", async (t) => {
+  let requestBody: Record<string, unknown> | null = null;
+  t.mock.method(globalThis, "fetch", async (_input: string | URL | Request, init?: RequestInit) => {
+    requestBody = JSON.parse(String(init?.body ?? "{}"));
+    return Response.json({
+      status: "completed",
+      output_text: JSON.stringify({
+        summary: "synthetic receipt",
+        receipt: { store_name: "Synthetic Store", gross_sales: 2200, items: ["synthetic item"] },
+      }),
+      usage: { input_tokens: 12, output_tokens: 9, total_tokens: 21 },
+    });
+  });
+
+  const addition = "【店舗専用テスト規則】印字の数字をそのまま読み取る。";
+  const result = await analyzeLineImageWithOpenAI(
+    new Uint8Array([1, 2, 3]), "image/jpeg", "synthetic.jpg", "test-openai-key", addition,
+  );
+
+  assert.equal(requestBody?.model, "gpt-6.1-terra");
+  assert.equal(requestBody?.instructions, buildReceiptVisionSystemPrompt(addition));
+  assert.equal(requestBody?.max_output_tokens, 4000);
+  assert.equal(result.failure, null);
+  assert.equal(result.analysis?.receipt?.storeName, "Synthetic Store");
+  assert.equal(result.analysis?.receipt?.grossSales, "¥2,200");
+  assert.equal(result.usage?.totalTokens, 21);
+});
+
+test("LINE Terra has its own webhook budget; Sol has a separate cutoff", () => {
+  const source = readFileSync(new URL("../supabase/functions/line-webhook/index.ts", import.meta.url), "utf8")
+    .replace(/\s+/g, " ");
+  assert.ok(source.includes("Deno.serve(async (req) => { const initialTerraDeadlineMs = Date.now() + 30_000 "));
+  assert.ok(source.includes("await processReceiptImageEvent( registry as StoreRegistryRow, event, initialTerraDeadlineMs,"));
+  assert.ok(source.includes("function processReceiptImageEvent( registry: StoreRegistryRow, event: LineEvent, initialTerraDeadlineMs: number,"));
+  const initial = source.match(/analyzed = await analyzeLineImageWithOpenAI\(([^)]*)\)/)?.[1];
+  assert.ok(initial?.endsWith("normalReceiptOpenAiModel, undefined, undefined, initialTerraDeadlineMs, "));
+  assert.ok(source.includes("const reviewDeadlineMs = initialTerraDeadlineMs + 20_000"));
+  assert.equal(source.match(/\binitialTerraDeadlineMs\b/g)?.length, 5);
+  assert.equal(source.match(/\breviewDeadlineMs\b/g)?.length, 3);
+  assert.ok(source.includes("const receiptOpenAiUnavailable = !analyzed.analysis && shouldFallbackLineImageVisionFailure(analyzed.failure)"));
+  assert.ok(/if \(receiptOpenAiUnavailable\) \{ .*?const fallback = await analyzeLineImageWithAzureFoundry\(/.test(source));
+});
+
+function analyzeSyntheticTerra(deadlineMs?: number) {
+  return analyzeLineImageWithOpenAI(
+    new Uint8Array([1, 2, 3]), "image/jpeg", "synthetic.jpg", "test-openai-key",
+    "", undefined, undefined, undefined, deadlineMs,
+  );
+}
+
+const flushPromises = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+for (const withDeadline of [true, false]) {
+  const name = withDeadline ? "releases a stalled fetch to fallback at 30s" : "keeps per-attempt timeouts without a deadline";
+  test(`LINE Terra ${name}`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+    const starts: number[] = [];
+    t.mock.method(globalThis, "fetch", (_input: unknown, init: RequestInit) => {
+      starts.push(Date.now());
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+      });
+    });
+    const pending = analyzeSyntheticTerra(withDeadline ? Date.now() + 30_000 : undefined)
+      .then((result) => ({ result, end: Date.now() }));
+    // Advance through both legacy per-attempt timers, even if the request already finished.
+    for (const ms of [30_000, 600, 30_000]) {
+      t.mock.timers.tick(ms);
+      await flushPromises();
+    }
+    const { result, end } = await pending;
+    assert.equal(end, withDeadline ? 30_000 : 60_600);
+    assert.deepEqual(starts, withDeadline ? [0] : [0, 30_600]);
+    assert.equal(result.analysis, null);
+    assert.equal(result.failure?.stage, "openai_timeout");
+    assert.equal(shouldFallbackLineImageVisionFailure(result.failure), true);
+  });
+}
+
+test("LINE Terra charges preparation, HTTP retry delay and a stalled response body to one deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  const deadline = Date.now() + 30_000;
+  t.mock.timers.tick(29_300); // Earlier webhook events and image preparation.
+  const starts: number[] = [];
+  let aborted = false;
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    starts.push(Date.now());
+    if (starts.length === 1) return new Response(null, { status: 503 });
+    const response = new Response();
+    response.json = () => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener("abort", () => {
+        aborted = true;
+        reject(init.signal!.reason);
+      }, { once: true });
+    });
+    return response;
+  });
+  const pending = analyzeSyntheticTerra(deadline);
+  await flushPromises();
+  t.mock.timers.tick(600);
+  await flushPromises();
+  assert.deepEqual(starts, [29_300, 29_900]);
+  t.mock.timers.tick(99);
+  assert.equal(aborted, false);
+  t.mock.timers.tick(1); // The usual 250ms minimum must not extend the last 100ms.
+  assert.equal(aborted, true);
+  assert.equal((await pending).failure?.stage, "openai_timeout");
+});
+
+test("LINE Terra skips dispatch if the deadline expires before or during image encoding", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 30_000 });
+  const encode = globalThis.btoa;
+  const encoding = t.mock.method(globalThis, "btoa", (data: string) => {
+    t.mock.timers.tick(10);
+    return encode(data);
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 402 }));
+  assert.equal((await analyzeSyntheticTerra(30_000)).failure?.stage, "openai_timeout");
+  assert.equal(encoding.mock.callCount(), 0);
+  assert.equal((await analyzeSyntheticTerra(30_005)).failure?.stage, "openai_timeout");
+  assert.equal(encoding.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+for (const cause of ["network", "429"]) {
+  test(`LINE Terra skips ${cause} backoff when it would consume the remaining budget`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 29_500 });
+    const fetch = t.mock.method(globalThis, "fetch", async () => {
+      if (cause === "network") throw new TypeError("offline");
+      return new Response(null, { status: 429 });
+    });
+    const pending = analyzeSyntheticTerra(30_000).then((result) => ({ result, end: Date.now() }));
+    await flushPromises();
+    t.mock.timers.tick(600);
+    const { result, end } = await pending;
+    assert.equal(end, 29_500);
+    assert.equal(result.failure?.stage, "openai_timeout");
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
+
+test("LINE Terra rejects a late body even if the abort timer has not run yet", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 29_500 });
+  t.mock.method(globalThis, "fetch", async () => {
+    const response = new Response();
+    response.json = async () => {
+      t.mock.timers.setTime(30_001);
+      return { output_text: '{"summary":"late"}' };
+    };
+    return response;
+  });
+  const result = await analyzeSyntheticTerra(30_000);
+  assert.equal(result.analysis, null);
+  assert.equal(result.failure?.stage, "openai_timeout");
+});
+
+test("LINE Terra accepts a successful retry after a fast network failure", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 500 });
+  const starts: number[] = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    starts.push(Date.now());
+    if (starts.length === 1) throw new TypeError("offline");
+    return Response.json({ output_text: '{"summary":"recovered"}' });
+  });
+  const pending = analyzeSyntheticTerra(30_000);
+  await flushPromises();
+  t.mock.timers.tick(600);
+  assert.equal((await pending).analysis?.summary, "recovered");
+  assert.deepEqual(starts, [500, 1_100]);
+});
+
+test("OpenAI failures preserve their provider stage and reject incomplete or refused content", async (t) => {
+  const usage = { input_tokens: 13, output_tokens: 5, total_tokens: 18 };
+  const cases = [
+    {
+      name: "HTTP 402 is not retried",
+      response: () => new Response("PROVIDER_BODY_MUST_NOT_LEAK", { status: 402 }),
+      stage: "openai_http_error", hasUsage: false,
+    },
+    {
+      name: "invalid response JSON",
+      response: () => new Response('{"output":', { status: 200 }),
+      stage: "openai_invalid_json", hasUsage: false,
+    },
+    {
+      name: "invalid model JSON inside a valid response envelope",
+      response: () => Response.json({ status: "completed", output_text: "{malformed", usage }),
+      stage: "openai_invalid_json", hasUsage: true,
+    },
+    {
+      name: "empty response",
+      response: () => Response.json({ status: "completed", output: [], usage }),
+      stage: "openai_empty_content", hasUsage: true,
+    },
+    {
+      name: "incomplete response with valid text",
+      response: () => Response.json({
+        status: "incomplete", incomplete_details: { reason: "max_output_tokens" },
+        output_text: '{"synthetic":true}', usage,
+      }),
+      stage: "openai_incomplete_response", hasUsage: true,
+    },
+    {
+      name: "refusal alongside valid text",
+      response: () => Response.json({
+        status: "completed", output_text: '{"synthetic":true}', usage,
+        output: [{ type: "message", status: "completed", content: [{ type: "refusal", refusal: "Synthetic refusal." }] }],
+      }),
+      stage: "openai_refusal", hasUsage: true,
+    },
+  ];
+  for (const { name, response, stage, hasUsage } of cases) {
+    await t.test(name, async (subtest) => {
+      let attempts = 0;
+      subtest.mock.method(globalThis, "fetch", async () => { attempts++; return response(); });
+      const result = await requestSyntheticOpenAIVisionText();
+      assert.equal(result.content, null);
+      assert.equal(result.failure?.stage, stage);
+      assert.doesNotMatch(result.failure?.message ?? "", /PROVIDER_BODY_MUST_NOT_LEAK/);
+      if (stage === "openai_http_error") {
+        assert.equal(attempts, 1);
+        assert.equal(result.failure?.httpStatus, 402);
+      }
+      if (hasUsage) {
+        assert.deepEqual(result.usage, { inputTokens: 13, outputTokens: 5, totalTokens: 18, thinkingTokens: null });
+      }
+    });
+  }
+});
+
+test("OpenAI Terra bounds the response-body wait and classifies its timeout", { timeout: 2500 }, async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (_input: string | URL | Request, init?: RequestInit) => {
+    attempts++;
+    const response = new Response("", { status: 200 });
+    response.json = () => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+    });
+    return response;
+  });
+
+  const result = await requestSyntheticOpenAIVisionText();
+
+  assert.equal(attempts, 2);
+  assert.equal(result.content, null);
+  assert.equal(result.failure?.stage, "openai_timeout");
 });
 
 test("keeps evening settlements on the printed day (22時 is not 2時)", () => {

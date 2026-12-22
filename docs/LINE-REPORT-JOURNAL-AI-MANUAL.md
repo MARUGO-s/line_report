@@ -92,8 +92,10 @@ LINEレシート、売上照会、予算、Excel、売上分析と定期レポ�
 - 店舗LINEルームへ精算レシート画像を送ると、店舗・日付・売上・組数・客数等を解析し、確認カードを返して売上へ保存します。
 - 数値が違う場合はカードの「この結果を修正」、不要なら「この解析結果を削除」を使います。
 - 反射や傾きが強い写真は誤読しやすいため、まっすぐで文字が読める画像を送ります。
+- 読み取った金額・組数・客数や、再読した営業日に矛盾がある場合は、該当欄を再確認します。確認できないときは売上を登録しません。保留の案内が届いたら、日付と数字が鮮明な精算票全体を撮り直して送ります。
 - バルペロタでは解析前に精算票の傾きを補正し、「販売点数」「返品点数」「総取引数」「客数」の4行を印字順に確認します。「総取引数」が会計組数です。
-- 組数と客数が読めていても、販売点数または返品点数の数字が読めない場合は売上登録を保留します。客数が組数を下回る場合も保留します。保留の案内が届いたら、精算票全体と4行の右端の数字がはっきり写る写真を撮り直して送ります。
+- 組数と客数が読めていても、販売点数または返品点数の数字が読めない場合は売上登録を保留します。客数が組数を下回る場合も保留します。撮り直しの案内が届いたら、精算票全体と4行の右端の数字がはっきり写る写真を撮り直して送ります。
+- 画像解析サービスの利用設定・課金状態の確認を求める案内が届いたら、店舗管理者へ連絡し、復旧後に同じ画像をもう一度送ります。
 - メニュー表や複数日をまとめた期間集計レポートは日々の売上として登録しません。単一日の精算レシートは通常どおり対象です。
 - 同じ画像の二重送信や同日データには、重複防止・加算・置換の確認経路があります。
 - 過去の売上を後からまとめて登録する場合は、この経路ではなくSAL-07のExcel一括取込を使います。レシート画像を過去分の一括登録に使うことはできません。
@@ -778,11 +780,11 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 
 - 公開コード入口: 46件
 - Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
-- 共有TypeScriptモジュール: 126件
+- 共有TypeScriptモジュール: 128件
 - 補助・運用・レガシーコード: 41件
 - admin-api静的ルート: 152件
 - SQL migrations: 325件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 137件
+- テストファイル: 139件
 
 ### 公開画面・ブラウザコード
 
@@ -964,6 +966,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/pos_journal_ai.ts` | JRN-02 / JRN-03 / JRN-04 / JRN-05 / JAI-01 / JAI-02 / JAI-03 / JAI-04 / SEC-03 / DEV-02 |
 | `supabase/functions/_shared/pos_journal_lha.ts` | JRN-02 / JRN-03 / JRN-04 / JRN-05 / JAI-01 / JAI-02 / JAI-03 / JAI-04 / SEC-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_barpelota_image.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
+| `supabase/functions/_shared/receipt_consistency.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_correction.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_delete_confirmation.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_duplicate.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
@@ -973,6 +976,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/receipt_prompt.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_reply_context.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_report_aggregate.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
+| `supabase/functions/_shared/receipt_sales_gate.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_save_flow.ts` | SAL-02 / SAL-03 / SAL-04 / SAL-05 / SAL-06 / OPS-03 / DEV-02 |
 | `supabase/functions/_shared/receipt_sheets_gas_config.ts` | SAL-05 / SAL-06 / DEV-02 |
 | `supabase/functions/_shared/receipt_sheets_pilot_sync.ts` | SAL-05 / SAL-06 / DEV-02 |

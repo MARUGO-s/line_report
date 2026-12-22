@@ -11,6 +11,8 @@ import { buildReceiptVisionSystemPrompt } from './receipt_prompt.ts'
 const VISION_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png'])
 export const GROQ_VISION_MODEL = 'qwen/qwen3.6-27b'
 export const AZURE_FOUNDRY_VISION_MODEL = 'gpt-5.4-nano'
+export const OPENAI_RECEIPT_VISION_MODEL = 'gpt-6.1-terra'
+export const RECEIPT_REVIEW_MODEL = 'gpt-6.2-sol'
 
 function isVisionAnalyzableImageMime(contentType: string | null): boolean {
   return VISION_IMAGE_MIME_TYPES.has(String(contentType ?? '').trim().toLowerCase())
@@ -45,6 +47,7 @@ export function encodeVisionImageBase64(bytes: Uint8Array): string {
 /** AI解析1回の実測トークン使用量（課金推定用）。output は思考トークン込みの課金対象出力。 */
 export type LineImageVisionUsage = {
   inputTokens: number
+  cachedTokens?: number
   outputTokens: number
   thinkingTokens: number | null
   totalTokens: number
@@ -93,8 +96,8 @@ function extractGroqUsage(payload: unknown): LineImageVisionUsage | null {
   return { inputTokens: input, outputTokens: output, thinkingTokens: null, totalTokens: total }
 }
 
-/** Azure AI Foundry Responses API の usage から実測トークンを取り出す。 */
-function extractAzureFoundryUsage(payload: unknown): LineImageVisionUsage | null {
+/** OpenAI / Azure Responses API の usage から実測トークンを取り出す。 */
+function extractResponsesUsage(payload: unknown): LineImageVisionUsage | null {
   const u = (payload as { usage?: Record<string, unknown> })?.usage
   if (!u || typeof u !== 'object') return null
   const input = toTokenCount(u.input_tokens)
@@ -103,10 +106,13 @@ function extractAzureFoundryUsage(payload: unknown): LineImageVisionUsage | null
   const details = u.output_tokens_details as Record<string, unknown> | undefined
   const thinking = details?.reasoning_tokens == null ? null : toTokenCount(details.reasoning_tokens)
   if (input <= 0 && output <= 0 && total <= 0) return null
-  return { inputTokens: input, outputTokens: output, thinkingTokens: thinking, totalTokens: total }
+  const inputDetails = u.input_tokens_details as Record<string, unknown> | undefined
+  const cachedTokens = Math.min(input, toTokenCount(inputDetails?.cached_tokens))
+  return { inputTokens: input, outputTokens: output, thinkingTokens: thinking, totalTokens: total,
+    ...(cachedTokens > 0 ? { cachedTokens } : {}) }
 }
 
-function extractAzureFoundryOutputText(payload: unknown): string {
+function extractResponsesOutputText(payload: unknown): string {
   const direct = (payload as { output_text?: unknown })?.output_text
   if (typeof direct === 'string' && direct.trim()) return direct.trim()
   const output = (payload as { output?: unknown })?.output
@@ -300,10 +306,239 @@ export async function analyzeLineImageWithGroqScout(
   return { analysis: { summary: fallbackSummary, receipt: null, receiptModelConfidence: null }, failure: null, usage }
 }
 
-/**
- * Azure AI Foundry の Responses API を使う標準レシート画像解析。
- * Azure は通常経路、Gemini は Azure 自体が失敗した場合だけの退避先として呼び出し側で使う。
- */
+type VisionTextResult = {
+  content: string | null
+  failure: LineImageVisionFailure | null
+  usage?: LineImageVisionUsage | null
+}
+
+type ResponsesVisionTransport = {
+  endpoint: string
+  headers: Record<string, string>
+  model: string
+  systemPrompt: string
+  providerName: 'Azure Foundry' | 'OpenAI'
+  failurePrefix: 'azure_foundry' | 'openai'
+  deadlineMs?: number
+  requestOptions?: { store: false; reasoning: { effort: 'low' } }
+}
+
+/** Request raw Azure vision JSON so each document reader can validate its own schema. */
+export async function requestAzureFoundryVisionText(
+  bytes: Uint8Array,
+  contentType: string | null,
+  fileName: string,
+  projectEndpoint: string,
+  apiKey: string,
+  systemPrompt: string,
+  deployment = AZURE_FOUNDRY_VISION_MODEL,
+  timeoutMs = 40000,
+  maxOutputTokens = 4000,
+  detailImage?: { bytes: Uint8Array; contentType: string },
+  retryDelayMs = 600,
+): Promise<VisionTextResult> {
+  if (!projectEndpoint || !apiKey) {
+    return { content: null, failure: { stage: 'azure_foundry_missing_config', message: 'Azure Foundry endpoint or API key is missing.' } }
+  }
+  return requestResponsesVisionText(bytes, contentType, fileName, {
+    endpoint: `${projectEndpoint.replace(/\/+$/, '')}/openai/v1/responses`,
+    headers: { 'api-key': apiKey },
+    model: deployment || AZURE_FOUNDRY_VISION_MODEL,
+    systemPrompt,
+    providerName: 'Azure Foundry',
+    failurePrefix: 'azure_foundry',
+  }, timeoutMs, maxOutputTokens, detailImage, retryDelayMs)
+}
+
+/** Request OpenAI vision JSON without changing a document reader's extraction rules. */
+export async function requestOpenAIVisionText(
+  bytes: Uint8Array,
+  contentType: string | null,
+  fileName: string,
+  apiKey: string,
+  systemPrompt: string,
+  model = OPENAI_RECEIPT_VISION_MODEL,
+  timeoutMs = 30000,
+  maxOutputTokens = 4000,
+  detailImage?: { bytes: Uint8Array; contentType: string },
+  retryDelayMs = 600,
+  deadlineMs?: number,
+): Promise<VisionTextResult> {
+  if (!apiKey) {
+    return { content: null, failure: { stage: 'openai_missing_api_key', message: 'OpenAI API key is missing.' } }
+  }
+  const result = await requestResponsesVisionText(bytes, contentType, fileName, {
+    endpoint: 'https://api.openai.com/v1/responses',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    model: model || OPENAI_RECEIPT_VISION_MODEL,
+    systemPrompt,
+    providerName: 'OpenAI',
+    failurePrefix: 'openai',
+    deadlineMs,
+    requestOptions: { store: false, reasoning: { effort: 'low' } },
+  }, timeoutMs, maxOutputTokens, detailImage, retryDelayMs)
+  if (!result.failure && result.content && !parseFirstJsonObject(result.content)) {
+    return {
+      ...result,
+      content: null,
+      failure: { stage: 'openai_invalid_json', message: 'OpenAI response content is not a JSON object.' },
+    }
+  }
+  return result
+}
+
+/** Shared Responses transport; provider-specific endpoints, auth and defaults stay in the wrappers. */
+async function requestResponsesVisionText(
+  bytes: Uint8Array,
+  contentType: string | null,
+  fileName: string,
+  transport: ResponsesVisionTransport,
+  timeoutMs: number,
+  maxOutputTokens: number,
+  detailImage: { bytes: Uint8Array; contentType: string } | undefined,
+  retryDelayMs: number,
+): Promise<VisionTextResult> {
+  if (bytes.byteLength <= 0 || bytes.byteLength > GROQ_VISION_BASE64_MAX_BYTES) {
+    return { content: null, failure: { stage: 'invalid_image_size', message: `Image bytes out of range: ${bytes.byteLength}` } }
+  }
+  const mime = String(contentType ?? '').trim().toLowerCase()
+  if (!isVisionAnalyzableImageMime(mime)) {
+    return { content: null, failure: { stage: 'unsupported_mime', message: `Unsupported image mime: ${mime || '(empty)'}` } }
+  }
+  const detailMime = String(detailImage?.contentType ?? '').trim().toLowerCase()
+  if (detailImage && (!isVisionAnalyzableImageMime(detailMime) ||
+    detailImage.bytes.byteLength === 0 || detailImage.bytes.byteLength > GROQ_VISION_BASE64_MAX_BYTES)) {
+    return { content: null, failure: { stage: 'invalid_detail_image', message: 'Invalid detail image.' } }
+  }
+
+  const { endpoint, providerName, failurePrefix, deadlineMs } = transport
+  const remainingMs = () => deadlineMs === undefined ? Infinity : deadlineMs - Date.now()
+  const deadlineFailure: VisionTextResult = {
+    content: null,
+    failure: { stage: `${failurePrefix}_timeout`, message: `${providerName} image vision deadline exceeded.` },
+  }
+  if (remainingMs() <= 0) return deadlineFailure
+  const body = JSON.stringify({
+    model: transport.model,
+    instructions: transport.systemPrompt,
+    input: [{
+      role: 'user',
+      content: [
+        { type: 'input_text', text: `この画像を解析し、結果は必ず有効な JSON オブジェクトのみで返してください。ファイル名: ${fileName || '(unknown)'}` },
+        { type: 'input_image', image_url: `data:${mime};base64,${encodeVisionImageBase64(bytes)}`, detail: 'high' },
+        ...(detailImage ? [{
+          type: 'input_image', image_url: `data:${detailMime};base64,${encodeVisionImageBase64(detailImage.bytes)}`, detail: 'high',
+        }] : []),
+      ],
+    }],
+    text: { format: { type: 'json_object' } },
+    max_output_tokens: maxOutputTokens,
+    ...transport.requestOptions,
+  })
+
+  // A disputed read gets one independent review, not a second fallback chain.
+  const maxAttempts = failurePrefix === 'openai' && transport.model === RECEIPT_REVIEW_MODEL ? 1 : 2
+  let response: Response | null = null
+  let json: unknown = null
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // LINE初回のみ、画像準備・再試行待ちも含む共通期限を各回の下限より優先する。
+    const remaining = remainingMs()
+    if (remaining <= 0) return deadlineFailure
+    const controller = new AbortController()
+    const boundedTimeoutMs = Math.min(remaining, Math.max(250, Math.min(timeoutMs, 60000)))
+    const timer = setTimeout(() => controller.abort(), boundedTimeoutMs)
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { ...transport.headers, 'Content-Type': 'application/json' },
+        body,
+        signal: controller.signal,
+      })
+      if (remainingMs() <= 0) {
+        controller.abort()
+        return deadlineFailure
+      }
+      if (response.ok) {
+        try {
+          // Keep the deadline active until the response body has arrived as well.
+          json = await response.json()
+        } catch (error) {
+          if (remainingMs() <= 0) return deadlineFailure
+          if (controller.signal.aborted || !(error instanceof SyntaxError)) throw error
+          return { content: null, failure: { stage: `${failurePrefix}_invalid_json`, message: `${providerName} response is not valid JSON.` } }
+        }
+      } else {
+        // Only the HTTP status is needed; do not retain or log provider error bodies.
+        await response.body?.cancel().catch(() => {})
+      }
+    } catch {
+      const timedOut = controller.signal.aborted
+      if (remainingMs() <= 0) return deadlineFailure
+      if (attempt < maxAttempts) {
+        if (remainingMs() <= retryDelayMs) return deadlineFailure
+        console.error(timedOut ? `${providerName} image vision timeout, retrying` : `${providerName} image vision network error, retrying`)
+        if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+        continue
+      }
+      return {
+        content: null,
+        failure: {
+          stage: timedOut ? `${failurePrefix}_timeout` : `${failurePrefix}_network_error`,
+          message: timedOut ? `${providerName} image vision timed out after ${boundedTimeoutMs}ms` : `${providerName} image vision network request failed.`,
+        },
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+    if (remainingMs() <= 0) return { ...deadlineFailure, usage: extractResponsesUsage(json) }
+    if (response.ok) break
+    const transient = response.status === 429 || response.status >= 500
+    if (transient && attempt < maxAttempts) {
+      if (remainingMs() <= retryDelayMs) return deadlineFailure
+      console.error(`${providerName} image vision transient error, retrying:`, response.status)
+      if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+      continue
+    }
+    console.error(`${providerName} image vision failed:`, response.status)
+    return {
+      content: null,
+      failure: {
+        stage: `${failurePrefix}_http_error`,
+        httpStatus: response.status,
+        message: `${providerName} API request failed (HTTP ${response.status}).`,
+      },
+    }
+  }
+  if (!response) return { content: null, failure: { stage: `${failurePrefix}_http_error`, message: `${providerName} API request failed.` } }
+
+  const usage = extractResponsesUsage(json)
+  const fields = json && typeof json === 'object' ? json as Record<string, unknown> : {}
+  const output = Array.isArray(fields.output) ? fields.output : []
+  const refused = output.some((item) => {
+    const parts = (item as { content?: unknown })?.content
+    return Array.isArray(parts) && parts.some((part) =>
+      part?.type === 'refusal' || (typeof part?.refusal === 'string' && part.refusal.trim()),
+    )
+  })
+  if (refused) {
+    return { content: null, failure: { stage: `${failurePrefix}_refusal`, message: `${providerName} declined to read this image.` }, usage }
+  }
+  const unfinishedOutput = output.some((item) => {
+    const status = (item as { status?: unknown })?.status
+    return typeof status === 'string' && status !== 'completed'
+  })
+  if ((typeof fields.status === 'string' && fields.status !== 'completed') ||
+    fields.incomplete_details != null || fields.error != null || unfinishedOutput) {
+    return { content: null, failure: { stage: `${failurePrefix}_incomplete_response`, message: `${providerName} response was not completed.` }, usage }
+  }
+  const content = extractResponsesOutputText(json)
+  if (!content) {
+    return { content: null, failure: { stage: `${failurePrefix}_empty_content`, message: `${providerName} response content is empty.` }, usage }
+  }
+  return { content, failure: null, usage }
+}
+
+/** Azure AI Foundry の Responses API を使う標準レシート画像解析。 */
 export async function analyzeLineImageWithAzureFoundry(
   bytes: Uint8Array,
   contentType: string | null,
@@ -315,95 +550,14 @@ export async function analyzeLineImageWithAzureFoundry(
   timeoutMs = 40000,
   retryDelayMs = 600,
 ): Promise<{ analysis: LineImageAnalysisResult | null; failure: LineImageVisionFailure | null; usage?: LineImageVisionUsage | null }> {
-  if (!projectEndpoint || !apiKey) {
-    return { analysis: null, failure: { stage: 'azure_foundry_missing_config', message: 'Azure Foundry endpoint or API key is missing.' } }
-  }
-  if (bytes.byteLength <= 0 || bytes.byteLength > GROQ_VISION_BASE64_MAX_BYTES) {
-    return { analysis: null, failure: { stage: 'invalid_image_size', message: `Image bytes out of range: ${bytes.byteLength}` } }
-  }
-  const mime = String(contentType ?? '').trim().toLowerCase()
-  if (!isVisionAnalyzableImageMime(mime)) {
-    return { analysis: null, failure: { stage: 'unsupported_mime', message: `Unsupported image mime: ${mime || '(empty)'}` } }
-  }
-
-  const endpoint = `${projectEndpoint.replace(/\/+$/, '')}/openai/v1/responses`
-  const body = JSON.stringify({
-    model: deployment || AZURE_FOUNDRY_VISION_MODEL,
-    instructions: buildReceiptVisionSystemPrompt(systemPromptAddition),
-    input: [{
-      role: 'user',
-      content: [
-        { type: 'input_text', text: `この画像を解析し、結果は必ず有効な JSON オブジェクトのみで返してください。ファイル名: ${fileName || '(unknown)'}` },
-        { type: 'input_image', image_url: `data:${mime};base64,${encodeVisionImageBase64(bytes)}`, detail: 'high' },
-      ],
-    }],
-    text: { format: { type: 'json_object' } },
-    // スーパー等は商品行が多く、1,500ではJSON明細が途中で切れる。
-    // 出力量は実際に生成された分だけ課金されるため、上限だけを4,000に広げる。
-    max_output_tokens: 4000,
-  })
-
-  const maxAttempts = 2
-  let response: Response | null = null
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const controller = new AbortController()
-    const boundedTimeoutMs = Math.max(250, Math.min(timeoutMs, 60000))
-    const timer = setTimeout(() => controller.abort(), boundedTimeoutMs)
-    try {
-      response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
-        body,
-        signal: controller.signal,
-      })
-    } catch (e) {
-      const timedOut = controller.signal.aborted
-      if (attempt < maxAttempts) {
-        console.error(timedOut ? 'Azure Foundry image vision timeout, retrying:' : 'Azure Foundry image vision network error, retrying:', String(e).slice(0, 200))
-        if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
-        continue
-      }
-      return {
-        analysis: null,
-        failure: {
-          stage: timedOut ? 'azure_foundry_timeout' : 'azure_foundry_network_error',
-          message: timedOut ? `Azure Foundry image vision timed out after ${boundedTimeoutMs}ms` : String(e).slice(0, 300),
-        },
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-    if (response.ok) break
-    const transient = response.status === 429 || response.status >= 500
-    if (transient && attempt < maxAttempts) {
-      console.error('Azure Foundry image vision transient error, retrying:', response.status)
-      if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
-      continue
-    }
-    const err = await response.text().catch(() => '')
-    console.error('Azure Foundry image vision failed:', response.status, normalizeInlineText(err).slice(0, 500))
-    return {
-      analysis: null,
-      failure: {
-        stage: 'azure_foundry_http_error',
-        httpStatus: response.status,
-        message: normalizeInlineText(err).slice(0, 500) || 'Azure Foundry API request failed.',
-      },
-    }
-  }
-  if (!response) return { analysis: null, failure: { stage: 'azure_foundry_http_error', message: 'Azure Foundry API request failed.' } }
-
-  let json: unknown
-  try {
-    json = await response.json()
-  } catch (e) {
-    return { analysis: null, failure: { stage: 'azure_foundry_invalid_json', message: String(e).slice(0, 300) } }
-  }
-  const usage = extractAzureFoundryUsage(json)
-  const content = extractAzureFoundryOutputText(json)
-  if (!content) {
-    return { analysis: null, failure: { stage: 'azure_foundry_empty_content', message: 'Azure Foundry response content is empty.' }, usage }
-  }
+  const { content, ...requestResult } = await requestAzureFoundryVisionText(
+    bytes, contentType, fileName, projectEndpoint, apiKey,
+    buildReceiptVisionSystemPrompt(systemPromptAddition), deployment, timeoutMs,
+    // 商品行の多い経費レシートでも明細が途中で切れない既存上限を維持する。
+    4000, undefined, retryDelayMs,
+  )
+  if (!content) return { analysis: null, ...requestResult }
+  const { usage } = requestResult
   const extracted = parseFirstJsonObject(content)
   if (extracted && typeof extracted === 'object') {
     const normalized = normalizeLineImageAnalysisResult(extracted as Record<string, unknown>)
@@ -414,6 +568,39 @@ export async function analyzeLineImageWithAzureFoundry(
   const fallbackSummary = normalizeInlineText(content).slice(0, 240)
   if (!fallbackSummary) {
     return { analysis: null, failure: { stage: 'azure_foundry_unparsable_model_output', message: 'Azure Foundry response could not be parsed.' }, usage }
+  }
+  return { analysis: { summary: fallbackSummary, receipt: null, receiptModelConfidence: null }, failure: null, usage }
+}
+
+/** OpenAI Luna に既存の共通・店舗別レシート規則を渡して解析する。 */
+export async function analyzeLineImageWithOpenAI(
+  bytes: Uint8Array,
+  contentType: string | null,
+  fileName: string,
+  apiKey: string,
+  systemPromptAddition = '',
+  model = OPENAI_RECEIPT_VISION_MODEL,
+  timeoutMs = 30000,
+  retryDelayMs = 600,
+  deadlineMs?: number,
+): Promise<{ analysis: LineImageAnalysisResult | null; failure: LineImageVisionFailure | null; usage?: LineImageVisionUsage | null }> {
+  const { content, ...requestResult } = await requestOpenAIVisionText(
+    bytes, contentType, fileName, apiKey,
+    buildReceiptVisionSystemPrompt(systemPromptAddition), model, timeoutMs,
+    4000, undefined, retryDelayMs, deadlineMs,
+  )
+  if (!content) return { analysis: null, ...requestResult }
+  const { usage } = requestResult
+  const extracted = parseFirstJsonObject(content)
+  if (extracted && typeof extracted === 'object') {
+    const normalized = normalizeLineImageAnalysisResult(extracted as Record<string, unknown>)
+    if (normalized) return { analysis: normalized, failure: null, usage }
+  }
+  const salvaged = salvageLineImageAnalysisResultFromText(content)
+  if (salvaged) return { analysis: salvaged, failure: null, usage }
+  const fallbackSummary = normalizeInlineText(content).slice(0, 240)
+  if (!fallbackSummary) {
+    return { analysis: null, failure: { stage: 'openai_unparsable_model_output', message: 'OpenAI response could not be parsed.' }, usage }
   }
   return { analysis: { summary: fallbackSummary, receipt: null, receiptModelConfidence: null }, failure: null, usage }
 }

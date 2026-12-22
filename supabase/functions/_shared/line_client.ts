@@ -351,6 +351,16 @@ export function resolveGeminiApiKey(): string {
   return String(Deno.env.get('GEMINI_API_KEY') || '').trim()
 }
 
+/** Sales receipt image analysis has its own key/model settings; other AI jobs remain independent. */
+export function resolveReceiptOpenAiApiKey(): string {
+  return String(Deno.env.get('RECEIPT_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') ||
+    Deno.env.get('FOODCOURT_OPENAI_API_KEY') || '').trim()
+}
+
+export function resolveReceiptOpenAiModel(): string {
+  return String(Deno.env.get('RECEIPT_OPENAI_MODEL') || '').trim() || 'gpt-6.1-terra'
+}
+
 /**
  * レシート画像解析で Gemini を使う店舗のモデル。RECEIPT_GEMINI_MODEL で差し替え可。
  * 既定は gemini-3.1-pro-preview（旧 gemini-3-pro-preview は提供終了=404 のため後継へ更新）。

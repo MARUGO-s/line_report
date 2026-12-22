@@ -1,5 +1,43 @@
 # LINE Report AI Handoff
 
+## 2026-12-23｜Terra＋Sol 公開前候補（以下のLuna候補を更新）
+
+初版パッチは独立レビュー不合格。5件の指摘を反映した再検証版と区別すること。M-talk画像の記録は `mtalk_image`。既存の `mtalk` の雑談・検索集計に含めない。現行の集計APIはモデル別キャッシュ内訳を返さない。
+
+`feat/receipt-terra-sol-20261223` はLuna先行分を含む未公開候補。LINE・M-talkの売上の既定はTerra 6.1。矛盾時はSol 6.2を最大1回、裏付け不足なら保留。詳細は `docs/LINE-RECEIPT-ANALYSIS.md`。公開には別途承認が必要。mainの再比較、新規共有モジュール・テストの取り込み、`RECEIPT_OPENAI_MODEL` が未設定またはTerraであること、実際の使用モデル・登録結果を要確認。旧main単独の再配備は禁止。過去の保留を自動再送しない。
+
+## 2026-12-23 - Luna 引き継ぎの再検証（公開前）
+
+- **本番との差分**: 配備ソース一致は引き継ぎ時点の確認。以後、LINEの初回LunaにWebhook受信から30秒の期限を追加した。`line-webhook` v1351にはこの追加修正はない。公開後は新しい関数で再照合する。
+
+- 下記の書込403は前環境の記録。現環境は対象リポジトリの push 権限あり。`28ece43d` 基点の `fix/receipt-luna-20261223` に累積差分をローカル適用。GitHub main と Pages は未反映。旧 main のまま Edge を再配備しない。
+- 本番の2関数から取得した配備ファイルとパッチ適用版が一致。実画像でのモデル選択・照合・売上登録は未確認。保留分の再処理はしない。
+
+## 2026-12-23 - 全店舗の売上画像解析をLunaへ移行（本番反映済み・実画像再送待ち）
+
+- ユーザー指定モデルは `gpt-6-luna`。LINEとM-talkの最初の通常売上解析を Luna → 既存Azure → Claude とする。バルペロタ専用件数確認は Luna → Azure。売上の人数・時刻・レシート強制再読取、M-talkの同じ画像入口からのメニュー再読取もLunaへ変更するが、従来どおり単発の再確認で失敗時は初回結果を保持し、新たな退避経路は追加しない。これらの売上画像経路からGemini呼出を外す。
+- `line_client.ts` の `resolveReceiptOpenAiApiKey()` は `RECEIPT_OPENAI_API_KEY` → `OPENAI_API_KEY` → `FOODCOURT_OPENAI_API_KEY` の順で解決する。`resolveReceiptOpenAiModel()` は `RECEIPT_OPENAI_MODEL` → `gpt-6-luna`。キーの既存設定は利用できるが、他業務のモデル設定を通常売上へ混入させない。
+- 共通の基本プロンプト、店舗別組込み規則、DB追記を引き継ぐ。保存先店舗は従来のレジストリで決定し、店名照合・重複確認・信頼度・バルペロタの印字4行照合を維持する。会計組数には「総取引数」を使い、数値を読めない場合に検証を省略しない。
+- 先行修正後の再送ではAPI障害とは別の印字照合保留が残った。バルペロタの2行用・5行用プロンプトを分け、正立画像で相反する行数を要求しない。診断は失敗理由と確認呼出回数に限定し、レシート値・本文・画像・秘密情報をログに追加しない。
+- 小口経費のGemini Flash/Pro、フードコートのテナント表など別業務は今回の対象外で、既存ルーティングを維持する。アプリ全体のGemini停止と解釈しない。
+- 検証: `npm run check`、`npm run test:ci`、重点103件（`receipt_vision` 48件／`receipt_barpelota` 55件）、変更した共有2モジュールのDeno型検証が成功。
+- 本番: `line-webhook` v1351 / `chat-knowledge` v462 をACTIVE・全配備ファイル一致まで確認。一時診断コードは最終bundleに含めていない。Lunaによる実画像の解析・登録成功は未確認で、ユーザーへ通常経路への再送を依頼済み。
+- 新版の起動・認証確認: 署名なしLINEリクエストは403、認証なしM-talk処理は401。売上登録・Bot返信を発生させずに確認した。
+- 一時診断の配備は、自動承認審査が「新しい本番の情報取得経路とレシート情報返却には明示承認がない」として拒否した。制限を回避せず、一時コードを削除して通常Luna変更だけを配備。診断経路を無断で再導入せず、今回の実画像検証が成功済みとも記載しない。
+- `public/ai-usage.html` のLuna表示・専用料金修正は準備済み、関連検証21件成功。GitHub書込403によりPagesは未反映で、費用画面の本番表示は未修正。
+- GitHub書込403のため先行修正 `149c69` からmain同期が残っている。次のmain自動配備で本番修正が戻らないよう、今回の変更と合わせた取り込みが必要。Graphify・Obsidian同期も対応環境へ引き継ぐ。
+
+## 2026-12-23 - 先行対応: バルペロタ件数確認のAzure退避（本番反映済み・GitHub同期待ち）
+
+- 本番調査で Gemini の前払い残高不足による HTTP 402 を確認。初回の通常解析は Azure へ退避しても、専用の件数確認が Gemini 固定で再び失敗していた。
+- `_shared/receipt_vision.ts` に専用プロンプト・追加画像に対応する `requestAzureFoundryVisionText` を抽出。既存の通常レシート解析・モデル設定・認証を維持し、HTTP 402 は同じプロバイダーで再試行しない。応答未完了・拒否は読取成功にしない。
+- `_shared/barpelota_receipt.ts` の確認経路は通常解析の Gemini 障害を引き継ぎ、利用可能な Azure から開始する。途中で Azure へ退避した場合も、同じ確認処理中の数字列・再照合で Gemini へ戻らない。LINE と M-talk の呼出元を同期する。
+- 4行の印字照合・会計組数＝「総取引数」・判定不成立時の登録保留を維持。LINE の `ai_usage_events` は実プロバイダー・モデルで記録する。M-talk の新しい使用量記録は今回の範囲外。
+- 最終失敗が HTTP 401/402/403/404 または設定不足なら利用設定・課金の管理者確認、印字不明や矛盾なら撮り直し、一時障害なら再送を案内する。本文や資格情報を診断ログへ追加しない。
+- 検証: `npm run check`、`npm run test:ci`、レシート関連Nodeテスト79件、変更した共有2モジュールのDeno型検証、`ai-analyze`のDeno型検証が成功。LINE/M-talk呼出元を含む型検証には変更前HEADでも同じ20件の既存エラーがあり、新規エラーは確認していない。
+- 先行修正 `149c69` は Supabase 接続で `line-webhook` v1350 / `chat-knowledge` v461 へ反映し、ACTIVEと配備全ファイルの一致を確認。署名なしLINEは403、認証なしM-talk処理は401。その後の再送で印字照合の保留を確認し、上記Luna対応へ継続した。過去の保留画像を自動再処理していない。
+- GitHub接続はbranch作成が403 `Resource not accessible by integration`、`push:false` のため同期未完了。次回main自動配備で修正が戻らないよう、書込権限を回復してこの変更をmainへ取り込むこと。Graphify未導入・生成物とObsidian vault未配置のため `knowledge:search` / `knowledge:update` / `knowledge:check` とObsidian書き戻しも対応環境へ引き継ぐ。
+
 ## 2026-10-04 - LINE予約画像登録ゲート
 
 - `room_summary_settings.reservation_image_registration_enabled`（既定true）。Webhookのルーム個別とセルフ設定で変更、店舗/全体一括では既存値維持。ユーザーは機能追加を依頼しており、マルゴ四谷の実設定をOFFにはしていない。
