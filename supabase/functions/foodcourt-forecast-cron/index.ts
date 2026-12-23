@@ -1,9 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
-import { FORECAST_ENGINE_VERSION, LEGACY_MODEL, MODEL_IDS, candidatePredictions, retrospective, scoreLedger, evaluationReport, selectChampion, predictionInterval, score, dateDistance, type Predictor, type LedgerRow } from "../_shared/foodcourt_forecast_engine.ts"
+import { mapeDrivers, learningDiagnostics, validTotals, FORECAST_ENGINE_VERSION, LEGACY_MODEL, MODEL_IDS, candidatePredictions, retrospective, scoreLedger, evaluationReport, selectChampion, predictionInterval, score, dateDistance, type Predictor, type LedgerRow } from "../_shared/foodcourt_forecast_engine.ts"
 import { isInternalCronAuthorized } from "../_shared/internal_cron_auth.ts"
 
-// 毎朝: 完了実績だけで学習し、5方式の当日〜14日先予測を改変不可の台帳へ発行する。
+// 毎朝: 完了実績だけで学習し、6方式の当日〜14日先予測を改変不可の台帳へ発行する。
 // 昔の天候を使う再計算と、当時発行した本番予測の評価は分離。新方式の採用は後者でのみ判定する。
 type DbClient = ReturnType<typeof createClient>
 const BASE_TENANT = "MARUGO S"
@@ -76,10 +76,10 @@ Deno.serve(async (req) => {
       loadPages((lo, hi) => supabase.from("foodcourt_daily_features")
         .select("business_date,iso_dow,has_event,has_pro_baseball,has_live,has_sports_broadcast,has_japan_match,has_soccer_pv,has_dome_main,has_kanadevia,has_korakuen,is_rainy,precipitation_mm,temp_max,max_expected_attendance,categories")
         .lte("business_date", hiDate).order("business_date").range(lo, hi)),
-      loadPages((lo, hi) => supabase.from("foodcourt_base_daily").select("business_date,guests,sales")
+      loadPages((lo, hi) => supabase.from("foodcourt_base_daily").select("business_date,guests,sales,sales_gross")
         .lt("business_date", todayJst).order("business_date").range(lo, hi)),
       loadPages((lo, hi) => supabase.from("foodcourt_forecast_snapshots")
-        .select("*,foodcourt_forecast_issuances!inner(tenant_name,issued_on,issued_at,evaluation_eligible)")
+        .select("*,foodcourt_forecast_issuances!inner(tenant_name,issued_on,issued_at,evaluation_eligible,chosen_model)")
         .eq("foodcourt_forecast_issuances.tenant_name", BASE_TENANT)
         .eq("foodcourt_forecast_issuances.evaluation_eligible", true)
         .gte("target_date", addDays(todayJst, -56)).lt("target_date", todayJst)
@@ -101,17 +101,21 @@ Deno.serve(async (req) => {
     const fallback = (d: string): Feat => ({ date: d, dow: isoDow(d), evType: "none", rainy: false,
       precipMm: 0, hotDay: false, attendance: 0, weatherKnown: false, featureMissing: true })
     const hist: Hist[] = []
+    const invalidAmountDates: string[] = []
     let excludedInvalid = 0
     for (const r of factRows) {
       const d = String(r.business_date ?? "").slice(0, 10), guests = num(r.guests), sales = num(r.sales)
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= todayJst || guests == null || guests < 0 || sales == null || sales < 0
-        || (guests === 0 && sales > 0)) { excludedInvalid++; continue }
+      const gross = num(r.sales_gross)
+      if (sales != null && gross != null && sales > gross) invalidAmountDates.push(d)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= todayJst || guests == null || sales == null ||
+        !validTotals(guests, sales, gross)) { excludedInvalid++; continue }
       hist.push({ ...(featByDate.get(d) ?? fallback(d)), guests, sales, spend: guests > 0 ? sales / guests : 0 })
     }
     hist.sort((a, b) => a.date.localeCompare(b.date))
     if (hist.length < 28) return json({ ok: true, skipped: true, reason: "need_28_valid_training_days", history_days: hist.length })
     const dataQuality = {
       valid_days: hist.length, excluded_invalid_days: excludedInvalid,
+      net_above_gross_days: invalidAmountDates.length, net_above_gross_dates: invalidAmountDates.slice(-5),
       zero_actual_days: hist.filter(h => h.guests === 0 && h.sales === 0).length,
       unknown_weather_days: hist.filter(h => !h.weatherKnown).length,
       missing_feature_days: hist.filter(h => h.featureMissing).length,
@@ -137,6 +141,8 @@ Deno.serve(async (req) => {
     const selection = selectChampion(prospectiveRows, todayJst, prev.chosen, prev.last_promoted)
     const evaluation = {
       version: FORECAST_ENGINE_VERSION, selection,
+      learning: learningDiagnostics(prospectiveRows, todayJst),
+      reference_drivers: mapeDrivers(retrospectiveRows, selection.chosen),
       primary: { kind: "issued", window_days: 28, horizon_days: 1 },
       prospective: evaluationReport(prospectiveRows, todayJst),
       retrospective: evaluationReport(retrospectiveRows, todayJst),
@@ -147,7 +153,7 @@ Deno.serve(async (req) => {
     const upcoming: Array<Record<string, unknown>> = []
     for (let horizon = 0; horizon <= 14; horizon++) {
       const date = addDays(todayJst, horizon), f = featByDate.get(date) ?? fallback(date)
-      const preds = candidatePredictions(hist, f, legacy)
+      const preds = candidatePredictions(hist, f, legacy, todayJst, prospectiveRows)
       for (const model of MODEL_IDS) {
         // Only already-observed errors calibrate ranges; never residuals from fitting the target.
         const issued = prospectiveRows.filter(r => r.model === model && r.horizon === horizon)
