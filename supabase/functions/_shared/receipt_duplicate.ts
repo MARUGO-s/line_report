@@ -1,8 +1,7 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.44.0'
-import type { LineImageReceiptAnalysis, LineReplyPayload } from './receipt_types.ts'
+import { BAR_PELOTA_COUNTS_EVIDENCE_VERSION, type LineImageReceiptAnalysis, type LineReplyPayload } from './receipt_types.ts'
 import {
-  BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
-  hasValidBarPelotaReceiptCounts,
+  hasCurrentBarPelotaCountsEvidence,
   isBarPelotaReceiptStore,
 } from './barpelota_receipt.ts'
 import {
@@ -21,6 +20,7 @@ import {
 
 const PENDING_TABLE = 'store_receipt_duplicate_pending'
 const PENDING_TTL_MIN = 30
+const BAR_PELOTA_PENDING_RESCAN_MESSAGE = 'バルペロタの旧形式または件数未確認の保留分は、売上登録していません。通常取引数と客数を確認し直すため、精算票の画像をもう一度送ってください。'
 
 export type PendingStoreReceiptDuplicate = {
   store_partition_key: string
@@ -35,6 +35,17 @@ export type PendingStoreReceiptDuplicate = {
   sender_display_name: string | null
   awaiting_date_change: boolean
   existing_line_message_ids: string[]
+}
+
+type LoadedPendingReceiptDuplicate = PendingStoreReceiptDuplicate & {
+  id: string
+  updated_at: string
+  expires_at: string
+}
+
+function isLegacyBarPelotaPending(pending: PendingStoreReceiptDuplicate): boolean {
+  return isBarPelotaReceiptStore(pending.store_partition_key) &&
+    !hasCurrentBarPelotaCountsEvidence(pending.receipt_payload)
 }
 
 function conversationKey(roomId: string, userId: string | null): string {
@@ -197,18 +208,15 @@ export async function loadPendingReceiptDuplicate(
   supabase: SupabaseClient,
   roomId: string,
   userId: string | null,
-): Promise<PendingStoreReceiptDuplicate | null> {
+): Promise<LoadedPendingReceiptDuplicate | null> {
+  const key = conversationKey(roomId, userId)
   const { data, error } = await supabase
     .from(PENDING_TABLE)
     .select('*')
-    .eq('conversation_key', conversationKey(roomId, userId))
+    .eq('conversation_key', key)
     .maybeSingle()
   if (error || !data) return null
   const expiresAt = String((data as { expires_at?: unknown }).expires_at ?? '')
-  if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
-    await clearPendingReceiptDuplicate(supabase, roomId, userId)
-    return null
-  }
   const existingIdsRaw = (data as { existing_line_message_ids?: unknown }).existing_line_message_ids
   let existingIds: string[] = []
   if (existingIdsRaw != null) {
@@ -219,7 +227,10 @@ export async function loadPendingReceiptDuplicate(
       existingIds = []
     }
   }
-  return {
+  const pending: LoadedPendingReceiptDuplicate = {
+    id: String((data as { id?: unknown }).id ?? ''),
+    updated_at: String((data as { updated_at?: unknown }).updated_at ?? ''),
+    expires_at: expiresAt,
     store_partition_key: String((data as { store_partition_key?: unknown }).store_partition_key ?? ''),
     receipt_table: String((data as { receipt_table?: unknown }).receipt_table ?? ''),
     room_id: String((data as { room_id?: unknown }).room_id ?? roomId),
@@ -239,10 +250,18 @@ export async function loadPendingReceiptDuplicate(
     awaiting_date_change: !!(data as { awaiting_date_change?: unknown }).awaiting_date_change,
     existing_line_message_ids: existingIds,
   }
+  if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+    if (isLegacyBarPelotaPending(pending)) await deleteLoadedPendingReceiptDuplicate(supabase, key, pending)
+    else await clearPendingReceiptDuplicate(supabase, roomId, userId)
+    return null
+  }
+  return pending
 }
 
 function normalizeReceiptPayload(raw: unknown): LineImageReceiptAnalysis {
   const source = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {}
+  const currentEvidence = source.barPelotaCountsVerified === true &&
+    source.barPelotaCountsEvidenceVersion === BAR_PELOTA_COUNTS_EVIDENCE_VERSION
   return {
     storeName: source.storeName != null ? String(source.storeName) : null,
     storePhone: source.storePhone != null ? String(source.storePhone) : null,
@@ -252,7 +271,10 @@ function normalizeReceiptPayload(raw: unknown): LineImageReceiptAnalysis {
     grossSales: source.grossSales != null ? String(source.grossSales) : null,
     partyCount: source.partyCount != null ? String(source.partyCount) : null,
     guestCount: source.guestCount != null ? String(source.guestCount) : null,
-    ...(source.barPelotaCountsVerified === true ? { barPelotaCountsVerified: true } : {}),
+    ...(currentEvidence ? {
+      barPelotaCountsVerified: true,
+      barPelotaCountsEvidenceVersion: BAR_PELOTA_COUNTS_EVIDENCE_VERSION,
+    } : {}),
     unitPrice: source.unitPrice != null ? String(source.unitPrice) : null,
     items: Array.isArray(source.items) ? source.items.map(String) : [],
   }
@@ -264,6 +286,40 @@ export async function clearPendingReceiptDuplicate(
   userId: string | null,
 ): Promise<void> {
   await supabase.from(PENDING_TABLE).delete().eq('conversation_key', conversationKey(roomId, userId))
+}
+
+async function deleteLoadedPendingReceiptDuplicate(
+  supabase: SupabaseClient,
+  key: string,
+  pending: LoadedPendingReceiptDuplicate,
+): Promise<'deleted' | 'stale' | 'failed'> {
+  if (!pending.id || !pending.line_message_id || !pending.updated_at || !pending.expires_at) return 'failed'
+  // A rescan upserts on conversation_key and can keep the same row UUID.
+  const version = {
+    id: pending.id,
+    conversation_key: key,
+    store_partition_key: pending.store_partition_key,
+    receipt_table: pending.receipt_table,
+    line_message_id: pending.line_message_id,
+    receipt_date: pending.receipt_date,
+    awaiting_date_change: pending.awaiting_date_change,
+    updated_at: pending.updated_at,
+    expires_at: pending.expires_at,
+  }
+  const { data, error } = await supabase.from(PENDING_TABLE).delete()
+    .match(version)
+    .select(Object.keys(version).join(','))
+  if (error) {
+    console.error('deleteLoadedPendingReceiptDuplicate failed:', error.code)
+    return 'failed'
+  }
+  if (Array.isArray(data) && data.length === 0) return 'stale'
+  const deleted = Array.isArray(data) && data.length === 1 ? data[0] as Partial<typeof version> : null
+  if (!deleted || !Object.entries(version).every(([column, value]) => deleted[column as keyof typeof version] === value)) {
+    console.error('deleteLoadedPendingReceiptDuplicate: unexpected delete receipt')
+    return 'failed'
+  }
+  return 'deleted'
 }
 
 export function normalizeReceiptDuplicateDecision(rawText: string): 'add' | 'cancel' | 'replace' | 'date_change' | null {
@@ -350,21 +406,25 @@ export async function tryHandlePendingReceiptDuplicateConfirmation(
   if (!pending) return null
   if (pending.store_partition_key !== registry.store_partition_key) return null
 
-  const choice = pending.awaiting_date_change ? null : normalizeReceiptDuplicateDecision(text)
+  const requiresRescan = isLegacyBarPelotaPending(pending)
+  // 旧保留の日付は更新できないが、明示的な中止だけは再読取案内より優先する。
+  const choice = pending.awaiting_date_change && !requiresRescan ? null : normalizeReceiptDuplicateDecision(text)
   if (!pending.awaiting_date_change && choice == null) return null
   if (choice === 'cancel') {
-    await clearPendingReceiptDuplicate(supabase, roomId, userId)
+    if (requiresRescan) {
+      const result = await deleteLoadedPendingReceiptDuplicate(supabase, conversationKey(roomId, userId), pending)
+      if (result === 'stale') return '保留が変更されたか、すでにありません。読み込んだ保留は中止できませんでした。'
+      if (result === 'failed') return '保留の中止を確認できませんでした。現在の保留内容を確認してください。'
+    } else {
+      await clearPendingReceiptDuplicate(supabase, roomId, userId)
+    }
     return '登録を中止しました。'
   }
 
-  // 旧バージョンの保留分は再読取が済んでいない。置き換えで既存行を削除する前に止める。
-  if (
-    isBarPelotaReceiptStore(pending.store_partition_key) &&
-    (pending.receipt_payload.barPelotaCountsVerified !== true ||
-      !hasValidBarPelotaReceiptCounts(pending.receipt_payload))
-  ) {
-    await clearPendingReceiptDuplicate(supabase, roomId, userId)
-    return BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE
+  // 旧保留の件数は読み替えず、日付変更・既存行の削除・登録を行う前に再読取を案内する。
+  // 保留分は更新せず、画像の再送または通常の期限切れに任せる。
+  if (requiresRescan) {
+    return BAR_PELOTA_PENDING_RESCAN_MESSAGE
   }
 
   // 日付変更待機中: 入力を新しい日付として解析する

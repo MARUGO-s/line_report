@@ -1638,7 +1638,7 @@ async function processReceiptImageEvent(
       '',
       '【強制再解析・絶対遵守】上の画像はこの店舗のレシート（精算）で確定しています。',
       '前述の「general / reservation にする」判断基準は、この店舗には一切適用しないでください。',
-      '必ず kind="receipt" を出力し、receipt に読み取れる主要項目（store_name, date, net_sales=純売上, gross_sales=合計/税込, party_count=総取引数, guest_count=客数 など）を入れること。',
+      '必ず kind="receipt" を出力し、receipt に読み取れる主要項目（store_name, date, net_sales=純売上, gross_sales=合計/税込, party_count=通常取引数, guest_count=客数 など）を入れること。',
       '反射・光・かすれがあっても、読める数値だけでも receipt に入れて kind=receipt を維持し、receipt_confidence は 0.6 以上にする。',
     ].join('\n')
     const forcedRetry = await analyzeLineImageWithOpenAI(
