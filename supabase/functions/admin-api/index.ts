@@ -242,7 +242,7 @@ import {
 import {
   normalizeReminderSlots,
 } from "../_shared/calendar_tomorrow_reminder.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
 import JSZip from "https://esm.sh/jszip@3.10.1"
 import { isMtalkSyntheticRoomId, mtalkSyntheticRoomId } from "../_shared/mtalk_room_id.ts"
 import { buildSalesWeeklyPageData, previousSalesWeek, resolveSalesWeekRange, summarizeSalesWeek } from "../_shared/mtalk_sales_weekly.ts"
@@ -2135,6 +2135,10 @@ Deno.serve(async (req, info) => {
       const adminSurface = resolveAdminSurface(req, url)
       const state = await fetchState(supabase, url, adminSurface)
       return json(state, 200)
+    }
+
+    if (req.method === "GET" && path === "/usage/ai-cost/day") {
+      return json(await fetchAiUsageDay(supabase, url, authResult), 200)
     }
 
     if (req.method === "GET" && path === "/usage/ai-cost") {
@@ -22777,7 +22781,51 @@ type AiUsageProviderBucket = {
   stores: AiUsageStoreRow[]
 }
 
-// AI使用料（概算）: 店舗別の画像解析回数を Groq / Gemini に振り分けて合計を返す（ルーム単位ではなく合計）。
+// 管理画面の日別明細。会話、画像、メッセージID、利用者情報を取得しない。
+async function fetchAiUsageDay(
+  supabase: SupabaseClient,
+  url: URL,
+  auth: AuthenticatedAdmin,
+) {
+  if (!auth.ok || auth.scopeKind !== null || auth.roomScope !== null || auth.storeScope !== null || auth.chatAdminAuthority !== null) {
+    throw { status: 403, message: "この明細を表示する権限がありません。" } satisfies AppError
+  }
+  const days = url.searchParams.getAll("date")
+  const date = days[0] ?? ""
+  const midnight = Date.parse(`${date}T00:00:00.000Z`)
+  if (days.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(midnight) ||
+      new Date(midnight).toISOString().slice(0, 10) !== date) {
+    throw { status: 400, message: "日付をYYYY-MM-DDで指定してください。" } satisfies AppError
+  }
+  const from = new Date(midnight - 9 * 3600000).toISOString()
+  const to = new Date(midnight + 15 * 3600000).toISOString()
+  // 1日分だけを安定順で取得。件数変化・取得失敗時は途中までの金額を合計として返さない。
+  const pageSize = 500
+  const events: Record<string, unknown>[] = []
+  let total: number | null = null
+  const failed = { status: 503, message: "利用明細を取得できませんでした。再読み込みしてください。" } satisfies AppError
+  for (let page = 0; page < 20; page++) {
+    const { data, count, error } = await supabase.from("ai_usage_events")
+      .select("created_at,store_partition_key,surface,provider,model,input_tokens,output_tokens,cached_tokens", { count: "exact" })
+      .gte("created_at", from).lt("created_at", to).neq("provider", "groq")
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .range(events.length, events.length + pageSize - 1)
+    if (error || !Array.isArray(data) || count === null || !Number.isSafeInteger(count) || count < 0 ||
+        (total !== null && total !== count) || data.length !== Math.min(pageSize, count - events.length)) throw failed
+    if (count > 10000) throw { status: 413, message: "明細が1日分の取得上限を超えました。" } satisfies AppError
+    total = count
+    for (const row of data) {
+      events.push({
+        created_at: row.created_at, store_partition_key: row.store_partition_key, surface: row.surface,
+        provider: row.provider, model: row.model, input_tokens: row.input_tokens,
+        output_tokens: row.output_tokens, cached_tokens: row.cached_tokens, event_count: 1,
+      })
+    }
+    if (events.length === count) return { date, events, count }
+  }
+  throw failed
+}
+
 async function fetchAiUsageCostState(
   supabase: ReturnType<typeof createClient>,
   url: URL,

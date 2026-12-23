@@ -3,9 +3,177 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
 import { PGlite } from '@electric-sql/pglite';
 import { receiptUsageRecorder } from '../supabase/functions/_shared/receipt_sales_gate.ts';
 import { fetchLineQuotaChannels, fetchMonthlyUsage } from '../supabase/functions/_shared/usage_metrics.ts';
+
+const fullAdmin = { ok: true, scopeKind: null, storeScope: null, roomScope: null, chatAdminAuthority: null };
+const usageDayUrl = (date = '2026-12-23') => new URL('https://local.invalid/usage/ai-cost/day?date=' + date);
+function dayHandler() {
+  const source = readFileSync(new URL('../supabase/functions/admin-api/index.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('async function fetchAiUsageDay(');
+  assert.ok(start > 0, 'missing daily usage reader');
+  const end = source.indexOf('async function fetchAiUsageCostState(', start);
+  assert.ok(end > start);
+  assert.match(source, /req.method === "GET" && path === "\/usage\/ai-cost\/day"[\s\S]{0,120}fetchAiUsageDay\(supabase, url, authResult\)/);
+  return vm.runInNewContext(stripTypeScriptTypes(source.slice(start, end)) + '\nfetchAiUsageDay');
+}
+
+test('day log: full admin only, validated JST date, no fallback to a wider scope', async () => {
+  const day = dayHandler();
+  const noDB = { from() { assert.fail('unexpected read'); } };
+  for (const override of [{ ok: false }, { storeScope: 'fixture' }, { scopeKind: 'cron' },
+    { roomScope: 'fixture' }, { chatAdminAuthority: {} }, { scopeKind: 'mtalk_admin' }]) {
+    await assert.rejects(day(noDB, usageDayUrl(), { ...fullAdmin, ...override }), { status: 403 });
+  }
+  for (const value of ['', '2026-02-29', '2026-2-3', '2026/12/23', '2026-12-23&date=2026-12-24']) {
+    await assert.rejects(day(noDB, usageDayUrl(value), fullAdmin), { status: 400 });
+  }
+});
+
+test('day log: actual JST boundaries, stable ordering, more than 1000 logs and no message IDs', async () => {
+  const day = dayHandler();
+  const db = new PGlite();
+  try {
+    await db.exec(`create table ai_usage_events(id bigint primary key, created_at timestamptz, store_partition_key text default 'fixture',
+      provider text default 'openai', model text default 'gpt-6.1-terra', surface text, input_tokens bigint default 1000,
+      output_tokens bigint, cached_tokens bigint default 500, line_message_id text default 'PRIVATE');
+      insert into ai_usage_events(id,created_at,output_tokens) select i,'2026-12-22T15:00Z',i from generate_series(1,1001) i;
+      insert into ai_usage_events(id,created_at,output_tokens) values (1002,'2026-12-23T14:59:59.999999Z',1002),
+        (1003,'2026-12-23T15:00Z',1003),(1004,'2026-12-22T14:59:59.999999Z',1004);
+      insert into ai_usage_events(id,created_at,provider) values (1005,'2026-12-23T12:00Z','groq');`);
+    let failAt = Infinity;
+    const api = { from(name) {
+      assert.equal(name, 'ai_usage_events');
+      let fields, where = [], params = [], sort = [];
+      function filter(column, op, value) { params.push(value); where.push(`${column} ${op} $${params.length}`); }
+      return {
+        select(s, o) { assert.equal(o.count, 'exact'); assert.doesNotMatch(s, /line_message_id|\*/); fields = s; return this; },
+        gte(k,v) { filter(k,'>=',v); return this; }, lt(k,v) { filter(k,'<',v); return this; },
+        neq(k,v) { filter(k,'<>',v); return this; }, order(k,o) { sort.push(k+(o.ascending?' asc':' desc')); return this; },
+        async range(from,to) {
+          if (from >= failAt) return { error: { message: 'PRIVATE' } };
+          const condition = where.join(' and ');
+          const count = (await db.query(`select count(*) as n from ai_usage_events where ${condition}`, params)).rows[0].n;
+          const {rows} = await db.query(`select ${fields} from ai_usage_events where ${condition} order by ${sort.join(',')} limit ${to-from+1} offset ${from}`,params);
+          return { count: Number(count), data: rows, error: null };
+        },
+      };
+    } };
+    const result = await day(api, usageDayUrl(), fullAdmin);
+    assert.equal(result.date, '2026-12-23');
+    assert.equal(result.events.length, 1002);
+    assert.equal(result.events[0].cached_tokens, 500);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|line_message_id/);
+    assert.deepEqual(Array.from(result.events, x => x.output_tokens), Array.from({length:1002}, (_,i)=>1002-i));
+    assert.equal((await day(api, usageDayUrl('2026-12-25'), fullAdmin)).events.length, 0);
+    failAt = 1;
+    await assert.rejects(day(api, usageDayUrl(), fullAdmin), e => e.status === 503 && !e.message.includes('PRIVATE'));
+  } finally { await db.close(); }
+});
+
+test('day log: date control opens JST costs, excludes inactive rows, escapes fields, handles empty/error and stale reads', async t => {
+  const html = readFileSync(new URL('../public/ai-usage.html', import.meta.url), 'utf8');
+  const dom = new JSDOM(html, { url: 'https://sample.invalid/line_report/ai-usage.html', runScripts: 'outside-only' });
+  const { window: w } = dom, doc = w.document;
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const data = { provider: 'openai', model: 'gpt-6.1-terra', store_partition_key: '<img src=x>', surface: null,
+    created_at: '2026-12-22T15:00:00Z', input_tokens: 18270, cached_tokens: 16284, output_tokens: 211, event_count: 1 };
+  const log = (events, date='2026-12-23') => ({ date, count: events.length, events });
+  const apiPaths = [];
+  let answer = () => log([data, {...data, provider:'kimi'}]);
+  w.localStorage.setItem('line_report_ai_usage_rates_v7', JSON.stringify({jpyPerUsd:160}));
+  w.LINE_REPORT_PAGES = { adminApiUrl: path => path };
+  w.LINE_REPORT_AUTH = {getToken: ()=>'fixture', consumeUrlAuthParams: async ()=>{}};
+  w.Chart = class { destroy() {} };
+  w.HTMLDialogElement.prototype.showModal = function () {this.open = true;};
+  w.HTMLDialogElement.prototype.close = function () {this.open = false; this.dispatchEvent(new w.Event('close'));};
+  w.fetch = async (url,opts) => {
+    assert.equal(opts.headers['x-admin-token'],'fixture');
+    apiPaths.push(url);
+    if (url.startsWith('/usage/ai-cost?')) return Response.json({daily_totals:[{ ...data, period_date:'2026/12/23' }],
+      monthly_totals:[{ ...data, period_date:'2026/12' }]});
+    assert.equal(url,'/usage/ai-cost/day?date=2026-12-23');
+    const result = await answer();
+    return result instanceof Response ? result : Response.json(result);
+  };
+  try {
+    w.eval([...doc.scripts].find(s=>s.textContent.includes('function modelUsd(')).textContent);
+    await turn();
+    assert.equal(apiPaths.length,1);
+    const date = doc.querySelector('#timeSeriesBody button');
+    assert.ok(date, 'daily date must be an interactive button');
+    date.click(); await turn();
+    const detail = doc.querySelector('#usageDayDialog');
+    assert.ok(detail.open);
+    assert.match(detail.textContent, /00:00:00/);
+    assert.match(detail.textContent, /¥0\.62/);
+    assert.match(detail.textContent, /16,284/);
+    assert.match(detail.textContent, /キャッシュ割引 ¥2\.48/);
+    assert.equal(detail.querySelectorAll('tbody tr').length, 1);
+    assert.equal(detail.querySelector('img'), null);
+    detail.close();
+    answer = () => log([{...data, input_tokens:1, output_tokens:1, cached_tokens:null}]);
+    date.click(); await turn();
+    assert.match(detail.querySelector('tbody').textContent,/¥0\.01未満/);
+    assert.match(detail.querySelector('tbody').textContent,/—/);
+    detail.close();
+    let resume;
+    answer = () => new Promise(resolve => {resume = resolve;});
+    date.click(); await turn(); detail.close();
+    answer = () => log([]);
+    date.click(); await turn(); resume(log([data])); await turn();
+    assert.match(detail.textContent,/利用記録がありません/);
+    assert.doesNotMatch(detail.textContent,/00:00:00/);
+    for (const value of [new Response('{}',{status:503}),{count:1,events:[],date:'2026-12-23'},log([data],'2026-12-22')]) {
+      detail.close(); answer=()=>value; date.click(); await turn();
+      assert.match(detail.textContent,/取得できません/);
+      assert.doesNotMatch(detail.textContent,/¥0|記録がありません/);
+    }
+    const action = detail.querySelector('#dayAction');
+    function assertDaily() {
+      assert.ok(detail.open);
+      assert.ok(doc.querySelector('.ts-tab.active[data-mode="day"]'));
+      assert.equal(doc.querySelector('#timeSeriesBody button[data-day]')?.dataset.day, '2026/12/23');
+    }
+    detail.close();
+    await t.test('show more keeps the daily tab and table', async () => {
+      answer = () => log(Array(51).fill(data));
+      date.click(); await turn();
+      assert.equal(detail.querySelectorAll('#dayRows tr').length, 50);
+      assert.equal(action.hidden, false);
+      assert.match(action.textContent, /さらに表示/);
+      action.click(); await turn();
+      assert.equal(detail.querySelectorAll('#dayRows tr').length, 51);
+      assert.equal(action.hidden, true);
+      assertDaily();
+    });
+    detail.close(); doc.querySelector('.ts-tab[data-mode="month"]').click();
+    assert.equal(doc.querySelector('#timeSeriesBody button'), null);
+    assert.match(doc.querySelector('#timeSeriesBody').textContent, /2026\/12/);
+    await t.test('failed and successful retries keep the daily tab and table', async () => {
+      doc.querySelector('.ts-tab[data-mode="day"]').click();
+      answer = () => new Response('{}', {status:503});
+      doc.querySelector('#timeSeriesBody button[data-day]').click(); await turn();
+      for (const retry of [1, 2]) {
+        assertDaily();
+        assert.match(detail.querySelector('#dayStatus').textContent, /取得できません/);
+        assert.equal(action.hidden, false);
+        assert.equal(action.textContent, '再試行');
+        if (retry === 2) answer = () => log([data]);
+        const before = apiPaths.length;
+        action.click(); await turn();
+        assert.deepEqual(apiPaths.slice(before), ['/usage/ai-cost/day?date=2026-12-23']);
+      }
+      assertDaily();
+      assert.equal(detail.querySelectorAll('#dayRows tr').length, 1);
+      assert.equal(action.hidden, true);
+    });
+  } finally { w.close(); }
+});
+
+
 
 test('monthly SQL: >1000 rows, JST boundaries, exclusions, unassigned totals and permissions', async () => {
   const db = new PGlite();
@@ -254,7 +422,9 @@ test('Terra, Sol rechecks and historical Luna stay separate in cards, breakdown 
     page.state.timeSeriesMode = mode;
     page.renderTimeSeries();
     const body = page.markup('timeSeriesBody').match(/<tbody>(.*?)<\/tbody>/)[1];
-    assert.deepEqual([...body.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map(m => m[1]),
+    const table = JSDOM.fragment(`<table><tbody>${body}</tbody></table>`);
+    assert.equal(table.querySelectorAll('button[data-day]').length, mode === 'day' ? 1 : 0);
+    assert.deepEqual([...table.querySelectorAll('td')].map(cell => cell.textContent),
       [date, '5,000,000', '500,000', '5,500,000', '¥957']);
   }
   assert.equal(/現行本番モデルのみ|現在使用中のAIモデル一覧/.test(page.html), false);
