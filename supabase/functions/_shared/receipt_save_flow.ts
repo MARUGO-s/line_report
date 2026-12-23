@@ -2,7 +2,7 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.44.0
 import type { LineImageReceiptAnalysis, LineReplyPayload } from './receipt_types.ts'
 import {
   BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE,
-  hasValidBarPelotaReceiptCounts,
+  hasCurrentBarPelotaCountsEvidence,
   isBarPelotaReceiptStore,
 } from './barpelota_receipt.ts'
 import {
@@ -47,7 +47,7 @@ export async function attemptReceiptRegistration(
   const receipt = payload.receipt_payload
   if (
     isBarPelotaReceiptStore(registry.store_partition_key) &&
-    (receipt.barPelotaCountsVerified !== true || !hasValidBarPelotaReceiptCounts(receipt))
+    !hasCurrentBarPelotaCountsEvidence(receipt)
   ) {
     return { saved: false, reply: BAR_PELOTA_RECEIPT_COUNTS_HOLD_MESSAGE, receiptRowId: null }
   }

@@ -1,3 +1,5 @@
+export const BAR_PELOTA_COUNTS_EVIDENCE_VERSION = 'normal-transactions-v1'
+
 export type LineImageReceiptAnalysis = {
   storeName: string | null
   /** レシート印字の電話番号（03-xxxx-xxxx 等） */
@@ -10,8 +12,10 @@ export type LineImageReceiptAnalysis = {
   grossSales: string | null
   partyCount: string | null
   guestCount: string | null
-  /** バルペロタ精算票で「総取引数」と「客数」の印字行を別途照合したことを示す。 */
+  /** 旧方式で保存した JSON にもあるため、保存時は単独で信用しない。 */
   barPelotaCountsVerified?: true
+  /** 「通常取引数」と「客数」を含む5行の現行照合を通過した場合だけ付与する。 */
+  barPelotaCountsEvidenceVersion?: typeof BAR_PELOTA_COUNTS_EVIDENCE_VERSION
   unitPrice: string | null
   items: string[]
   /** 商品明細（品名＋価格＋税率）。経費（小口現金）の明細表示・品目別税率に使用。任意（解析時のみ設定）。 */
