@@ -327,6 +327,20 @@
       const weekday = get('weekday').replace('曜日', '');
       return get('year') + '/' + get('month') + '/' + get('day') + '(' + weekday + ')' + (timeLabel(iso) ? ' ' + timeLabel(iso) : '');
     }
+    function validBookingDay(day) {
+      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+      const date = new Date(day + 'T00:00:00Z');
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+    }
+    function reservationTiming(row) {
+      const raw = row.booking_recorded_at;
+      if (typeof raw !== 'string' || !validBookingDay(raw.slice(0, 10)) ||
+          !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(raw) ||
+          !Number.isFinite(Date.parse(raw))) return null;
+      const label = row.source === 'manual' ? '登録日時' :
+        (row.source === 'ikyu' || row.source === 'tabelog' ? '取込日時' : '');
+      return label ? { label, value: dayKey(raw).replaceAll('-', '/') + ' ' + timeLabel(raw), cls: '' } : null;
+    }
     function escapeHtml(text) {
       return String(text ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;' }[ch]));
     }
@@ -646,11 +660,13 @@
           html.push('<p class="empty">' + (tab === 'events' ? 'この日の予定はありません。' : 'この日の予約はありません。') + '</p>');
         }
         rows.forEach((row, index) => {
+          const timing = row.kind === 'reservation' ? reservationTiming(row.raw) : null;
           html.push(
             '<button type="button" class="card' + (row.kind === 'reservation' ? ' card-resv' : ' card-evt') + '" data-kind="' + row.kind + '" data-key="' + escapeHtml(key) + '" data-index="' + index + '">' +
             '<div class="time">' + escapeHtml(row.time || '時間未設定') + '</div>' +
             '<div class="name">' + escapeHtml(row.title) + '</div>' +
             (row.meta ? '<div class="meta">' + escapeHtml(row.meta) + '</div>' : '') +
+            (timing ? '<div class="meta">' + escapeHtml(timing.label + ': ' + timing.value) + '</div>' : '') +
             (row.plan ? '<div class="plan">' + escapeHtml(row.plan) + '</div>' : '') +
             (row.kind === 'reservation' ? reservationFlagsHtml(row.raw) : '') +
             '</button>'
@@ -708,8 +724,10 @@
       const plan = String(raw.plan_label || '').trim();
       const requestNote = String(raw.request_note_label || '').trim();
       const dislikes = String(raw.dislikes_label || '').trim();
+      const timing = reservationTiming(raw);
       const rows = [
         { label: '来店', value: raw.visit_time_label || timeLabel(raw.visit_at), cls: '' },
+        ...(timing ? [timing] : []),
         { label: '予約者', value: raw.customer_name || '', cls: '' },
         { label: '人数', value: raw.party_size_label || '', cls: '' },
         { label: '経路', value: raw.route_label || sourceLabel(raw.source), cls: '' },
@@ -762,7 +780,7 @@
       const items = rows.map((row) => {
         const date = historyDateTimeLabel(row.visit_at) || (dayLabel(row.visit_at) + (row.visit_time_label ? ' ' + row.visit_time_label : ''));
         const meta = [row.party_size_label, row.route_label].filter(Boolean).join(' / ');
-        const bookedAt = historyDateTimeLabel(row.created_at);
+        const timing = reservationTiming(row);
         const detail = [
           row.plan_label,
           row.allergy_label ? 'アレルギー: ' + row.allergy_label : '',
@@ -773,7 +791,7 @@
         return '<div class="history-item">' +
           '<div class="history-date">' + escapeHtml(date) + ' <span class="history-status' + (row.cancelled ? ' cancelled' : '') + '">' + escapeHtml(row.status_label || '予約') + '</span></div>' +
           (meta ? '<div class="history-meta">' + escapeHtml(meta) + '</div>' : '') +
-          (bookedAt ? '<div class="history-meta">予約受付: ' + escapeHtml(bookedAt) + '</div>' : '') +
+          (timing ? '<div class="history-meta">' + escapeHtml(timing.label + ': ' + timing.value) + '</div>' : '') +
           (detail ? '<div class="history-detail">' + escapeHtml(detail) + '</div>' : '') +
           '</div>';
       }).join('');

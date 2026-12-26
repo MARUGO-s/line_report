@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import "./mtalk_schedule_permission_error.test.mjs"
 import { parseScheduleFromText } from "../supabase/functions/_shared/mtalk_schedule_register.ts"
 import { readChatPageSource } from "./helpers/chat-page-source.mjs"
 
@@ -51,7 +52,6 @@ test("M-talk schedule page switches reservation and event tabs", async () => {
   assert.match(html, /キャンセル回数/)
   assert.match(html, /history-section-title/)
   assert.match(html, /過去の予約/)
-  assert.match(html, /予約受付:/)
   assert.match(html, /flag allergy/)
   assert.match(html, /flag birthday/)
   assert.match(html, /row\.note div/)
