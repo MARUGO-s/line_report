@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { accuracy, candidatePredictions, retrospective, scoreLedger, selectChampion, predictionInterval, weekdayBaseline,
+import { mapeDrivers, adaptivePrediction, ADAPTIVE_MODEL, validTotals, learningDiagnostics, accuracy, candidatePredictions, retrospective, scoreLedger, selectChampion, predictionInterval, weekdayBaseline,
   similarDays, LEGACY_MODEL, BASELINE_MODEL, MODEL_IDS, shiftDate, type Observation, type Scored } from '../supabase/functions/_shared/foodcourt_forecast_engine.ts'
 import { normalizeBaseballCategory, parseTokyoDomeSchedule } from '../supabase/functions/_shared/tokyo_dome_schedule.ts'
 
@@ -125,5 +125,75 @@ test('cron publishes atomically without backfilling immutable predictions',()=>{
   assert.match(migration,/revoke all on public.foodcourt_forecast_issuances, public.foodcourt_forecast_snapshots from public, anon, authenticated, service_role/)
   assert.match(migration,/before update or delete/)
   assert.match(migration,/grant execute on function public.publish_foodcourt_forecast_v2\(jsonb\) to service_role/)
-  assert.equal(MODEL_IDS.length,5)
+  assert.equal(MODEL_IDS.length,6)
+})
+test('calibration only learns bounded corrections from prior matching issued errors',()=>{
+  const asOf='2026-09-14', target=row(shiftDate(asOf,1)), initial={guests:130,sales:260000}
+  const train=Array.from({length:20},(_,i)=>scored(shiftDate(asOf,-i-1),LEGACY_MODEL,30))
+  const learn=(xs:Scored[])=>adaptivePrediction(initial,target,1,asOf,xs)
+  const pred=learn(train)
+  assert.ok(pred.guests<130 && pred.guests>=85 && pred.sales<260000)
+  assert.deepEqual(learn(train.slice(0,2)),initial)
+  assert.deepEqual(learn(train.map(r=>({...r,date:asOf}))),initial)
+  assert.deepEqual(learn(train.map(r=>({...r,horizon:7}))),initial)
+  assert.deepEqual(learn(train.map(r=>({...r,evType:'live'}))),initial)
+  assert.deepEqual(learn(train.map(r=>({...r,featureMissing:true}))),initial)
+  assert.deepEqual(learn(train.map(r=>({...r,model:ADAPTIVE_MODEL}))),initial)
+  assert.deepEqual(learn([...train,...train]),pred)
+  assert.deepEqual(learn(train.map(r=>({...r,date:'2026-03-01'}))),initial)
+  const high=learn(train.map(r=>({...r,actualGuests:1000000,actualSales:999999999})))
+  assert.ok(high.guests>130 && high.guests<=176 && high.sales<=351000)
+})
+test('impossible sales never enter paired training and zero-day actuals remain valid',()=>{
+  assert.equal(validTotals(12,100000,12000),false)
+  assert.equal(validTotals(0,0,0),true)
+  assert.equal(validTotals(1,0,null),false)
+  assert.equal(validTotals(0,100,110),false)
+  assert.equal(validTotals(12,10000,11000),true)
+})
+test('curve compares actual deployed forecasts, not today’s best model or future values',()=>{
+  const rows=[{...scored('2026-09-12',LEGACY_MODEL,20),deployed:true},scored('2026-09-12',ADAPTIVE_MODEL,0),
+    {...scored('2026-08-10',ADAPTIVE_MODEL,-10),deployed:true},{...scored('2026-09-14',ADAPTIVE_MODEL,70),deployed:true}]
+  const report=learningDiagnostics(rows,'2026-09-14')
+  assert.equal(report.current.guests.wape,0.2)
+  assert.equal(report.previous.guests.wape,0.1)
+  assert.equal(report.events[0].guests.bias,0.2)
+  assert.equal(report.trend.at(-1)?.guests,0.2)
+  assert.equal(report.paired.n,1)
+  assert.equal(report.paired.adaptive.guests.mae,0)
+})
+test('local median separates weekends, borrows only small venues for no-event days and resists a spike',()=>{
+  const base={guests:100,sales:200000}, d='2026-09-14', target=row('2026-09-15')
+  const xs=Array.from({length:40},(_,i)=>({...scored(shiftDate(d,-1-i),LEGACY_MODEL,0),evType:'hall_other',actualGuests:50,actualSales:100000}))
+  const predict=(rs:Scored[])=>adaptivePrediction(base,target,1,d,rs)
+  const weekend=xs.filter(r=>row(r.date).dow>=6)
+  assert.deepEqual(predict(weekend),base)
+  assert.ok(predict(xs).guests<100)
+  assert.deepEqual(predict(xs),predict(xs.map((r,i)=>i===2?{...r,actualGuests:999999}:r)))
+  assert.deepEqual(predict(xs),predict([...xs].reverse()))
+  assert.deepEqual(adaptivePrediction(base,{...target,featureMissing:true},1,d,xs),base)
+})
+test('adaptive comparison must cover all incumbent days, not just 21 easy results',()=>{
+  const asOf='2026-09-14'
+  const xs=evidence(asOf).filter(r=>r.model!=='ridge-direct-v1'||r.date!==shiftDate(asOf,-1))
+  assert.notEqual(selectChampion(xs,asOf).chosen,'ridge-direct-v1')
+})
+test('reference MAPE contributors use the positive denominator and never mix in issued or other horizons',()=>{
+  const day=scored('2026-08-31',LEGACY_MODEL,20)
+  const xs=[day,{...day,date:'2026-08-30',actualGuests:0},{...day,horizon:7},{...day,model:BASELINE_MODEL},
+    {...day,date:'2026-08-29',guests:140}]
+  const out=mapeDrivers(xs,LEGACY_MODEL)
+  assert.equal(out[0].date,'2026-08-29')
+  assert.equal(out[0].points,20)
+  assert.equal(out[1].points,10)
+  assert.equal(out.length,2)
+  assert.deepEqual(mapeDrivers([],LEGACY_MODEL),[])
+})
+test('diagnostics separate weekday and weekend live errors with opposite signs',()=>{
+  const samples=['2026-09-10','2026-09-12'].map((date,i)=>({
+    ...scored(date,LEGACY_MODEL,i?10:-30),evType:'live',deployed:true,
+  }))
+  const {events}=learningDiagnostics(samples,'2026-09-14')
+  assert.equal(events.find(x=>x.label==='live_weekday')?.guests.bias,-0.3)
+  assert.equal(events.find(x=>x.label==='live_weekend')?.guests.bias,0.1)
 })
