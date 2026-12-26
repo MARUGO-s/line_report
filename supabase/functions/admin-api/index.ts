@@ -9503,8 +9503,7 @@ async function fetchReservationAiFacts(
     scoped.searchParams.set("store_key", storeKey)
     scoped.searchParams.set("month_from", monthFrom)
     scoped.searchParams.set("month_to", monthTo)
-    // Journalの日別・入り方集計から個別予約を返さない。
-    scoped.searchParams.set("include_items", "0")
+    scoped.searchParams.set("include_items", url.searchParams.get("include_items") === "1" ? "1" : "0")
     scoped.searchParams.set("limit", String(RESERVATION_AI_FACTS_MAX_LIMIT))
     const start = url.searchParams.get("visit_from")
     const end = url.searchParams.get("visit_to")
