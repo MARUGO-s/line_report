@@ -6764,6 +6764,8 @@ function slimChatScheduleReservation(item: Record<string, unknown>): Record<stri
     id: item.id ?? null,
     visit_at: item.visit_at ?? null,
     created_at: item.created_at ?? null,
+    // OCR bookingDate has no field-level verification; do not send it as a booking date.
+    booking_recorded_at: item.booking_recorded_at ?? null,
     customer_name: item.customer_name_label || item.customer_name || "",
     customer_phone: item.customer_phone || "",
     visit_time_label: item.visit_time_label || "",
@@ -6985,7 +6987,7 @@ async function handleChatSchedule(
     calendarUrl.searchParams.set("month", month)
     calendarUrl.searchParams.set("store_key", storeKey)
     calendarUrl.searchParams.set("source", "all")
-    const calendar = await fetchReservationCalendarState(supabase, calendarUrl)
+    const calendar = await fetchReservationCalendarState(supabase, calendarUrl, true)
     const items = Array.isArray(calendar.items) ? calendar.items : []
     reservations = items
       .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
@@ -7099,7 +7101,7 @@ async function handleChatScheduleReservationHistory(
     }
     for (const row of data ?? []) {
       if (!isRecord(row) || row.manual_hidden === true) continue
-      const item = buildReservationCalendarItem(historySource, row, null)
+      const item = buildReservationCalendarItem(historySource, row, null, true)
       if (!item || !reservationCalendarItemMatchesStoreScope(item, storeKey)) continue
       const slim = slimChatScheduleReservation(item)
       historyItems.push({
@@ -8705,6 +8707,7 @@ async function fetchDocumentState(
 async function fetchReservationCalendarState(
   supabase: ReturnType<typeof createClient>,
   url: URL,
+  includeBookingTiming = false,
 ) {
   const targetMonth = normalizeCalendarMonthParam(url.searchParams.get("month"))
   const sourceFilter = normalizeReservationSourceFilter(url.searchParams.get("source"))
@@ -8757,7 +8760,7 @@ async function fetchReservationCalendarState(
     for (const row of eventsRes.data ?? []) {
       const record = row as Record<string, unknown>
       if (!includeHidden && record.manual_hidden === true) continue
-      const item = buildReservationCalendarItem(source, record, summaryByCustomer)
+      const item = buildReservationCalendarItem(source, record, summaryByCustomer, includeBookingTiming)
       if (!item) continue
       if (!reservationCalendarItemMatchesStoreScope(item, storeScope)) continue
       items.push(item)
@@ -8780,7 +8783,7 @@ async function fetchReservationCalendarState(
     for (const row of manualRows ?? []) {
       const record = row as Record<string, unknown>
       if (!includeHidden && record.manual_hidden === true) continue
-      const item = buildReservationCalendarItem("manual", record, null)
+      const item = buildReservationCalendarItem("manual", record, null, includeBookingTiming)
       if (!item) continue
       if (!reservationCalendarItemMatchesStoreScope(item, storeScope)) continue
       items.push(item)
@@ -11562,6 +11565,7 @@ function buildReservationCalendarItem(
   source: "tabelog" | "ikyu" | "manual",
   event: Record<string, unknown>,
   summaryByCustomer: Map<string, Record<string, unknown>> | null,
+  includeBookingTiming = false,
 ): Record<string, unknown> | null {
   const name = String(event.customer_name ?? "").trim()
   const phone = String(event.customer_phone ?? "").trim()
@@ -11605,6 +11609,8 @@ function buildReservationCalendarItem(
     visit_at: visitAtValue,
     visit_month: visitMonth,
     created_at: createdAtValue,
+    // The legacy created_at can fall back to visit_at. Never use that as booking timing.
+    ...(includeBookingTiming ? { booking_recorded_at: createdAt || null } : {}),
     visit_count: Number.isFinite(visitCount) && visitCount > 0 ? Math.floor(visitCount) : 0,
     last_visit_at: toSafeString(summary?.last_visit_at),
     reservation_type: reservationType,
