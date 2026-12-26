@@ -229,6 +229,9 @@ for (const name of [
   'buildKpiAssumptionClarificationReply',
   'resolveKpiAssumptionClarificationReply',
   'resolveAiChatQuery',
+  'resolveReservationVisitWindows',
+  'classifyReservationTimeRefs',
+  'hasReservationBandComparison',
   'needsAiIntentClarification',
   'needsWineMetricClarification',
   'shouldAskWineMetricClarification',
@@ -286,6 +289,7 @@ for (const name of [
   'wantsDailyBreakdown',
   'resolveRelativeTimeRefs',
   'extractAllDayRefs',
+  'ambiguousReservationScope',
   'extractDayScope',
   'sanitizeHistoryTextForAi',
   'wantsChatHistoryListing',
@@ -1480,6 +1484,691 @@ test('day-level questions are answered per day instead of rolling up to the mont
   );
 });
 
+test('Journal booking pace reaches sanitized AI evidence without requiring customer details', async () => {
+  const question = '2026年7月の予約の入り方は？何日前？';
+  assert.equal(context.needsAiIntentClarification(question), false);
+  assert.equal(context.extractDayScope(context.resolveRelativeTimeRefs('2026年7月の予約で来店の7日前までに入ったのは？')), null);
+  const counts = {known:4, unknown:5, mean:9.8, median:4, buckets:[1,1,0,1,0,0,1]};
+  const calls = [];
+  const env = vm.createContext({ STORE_KEY:'bistrocavacava', MTALK_EMBED:false, URLSearchParams, console, yen:String,
+    adminApiFetch: async url => {
+      calls.push(url);
+      return { totals:{reservation_count:9}, by_month:[{year_month:'2026-07',reservation_count:9,by_channel:{tabelog:6,ikyu:2,manual:1}}],
+        booking_pace:{total:counts, months:{'2026-07':counts}} };
+    } });
+  vm.runInContext(html.slice(html.indexOf('const RESERVATION_IMPORT_COVERAGE ='), html.indexOf('function formatReservationImportCoverageForAi')) +
+    html.slice(html.indexOf('async function fetchReservationAiFacts('), html.indexOf('function classifyCohortSide(')), env);
+  const facts = await env.enrichReservationFacts([{key:'2026-07'}], question);
+  assert.match(calls[0], /booking_pace=1/);
+  assert.match(calls[0], /include_items=0/);
+  const text = privacyContext.globalThis.JOURNAL_AI_PRIVACY.sanitizePayload({systemInstruction:env.formatReservationFactsForAi(facts)}).systemInstruction;
+  for (const word of ['新規予約通知','推定','不明5組','平均9.8日','中央値4日','当日1','31日以上1','2026-07','食べログ6']) assert.ok(text.includes(word), word);
+  await env.enrichReservationFacts([{key:'2026-07'}], '売上');
+  assert.doesNotMatch(calls[1], /booking_pace/);
+  assert.equal(await env.enrichReservationFacts([{key:'2026-04'}], question), null);
+  assert.equal(await env.enrichReservationFacts([{key:'2026-07'}], question, {storeKey:'other'}), null);
+  assert.equal(calls.length, 2);
+});
+
+// Run the real planner through to the reservation request, with no cloud access.
+function bookingSearch(reports = []) {
+  const calls = [];
+  const env = vm.createContext({
+    ...context, STORE_KEY: 'bistrocavacava', MTALK_EMBED: false, URLSearchParams, console,
+    JOURNAL_AI_PRIVACY: privacyContext.globalThis.JOURNAL_AI_PRIVACY,
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 8, 4, 12])); } },
+    getAdminToken: () => true, currentReport: null, savedReportsLoadError: null,
+    readSavedReports: async () => reports, hydrateReportsWithConcurrency: async rows => rows,
+    hydrateSavedReport: async report => report, SALES_CATEGORIES: context.PRIMARY_SALES_CATEGORIES,
+    enrichMonthlyMealCategorySplit: async () => {}, enrichMonthlyAnomalyItemFacts: async () => null,
+    enrichProductTimelineFacts: async () => null, enrichCourseLineupFacts: async () => null,
+    enrichJournalCohortComparisons: async () => null,
+    adminApiFetch: async url => {
+      const params = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+      calls.push(params);
+      const keys = context.enumerateMonthKeysForRange(...params.month_from.split('-'), ...params.month_to.split('-'));
+      const counts = { known: 1, unknown: 1, mean: 5, median: 5, buckets: [0,0,0,1,0,0,0] };
+      const timing = params.booking_pace === '1';
+      const day = params.visit_from || `${params.month_from}-01`;
+      // admin-api returns visit_range only on ordinary daily requests, never on booking_pace.
+      const range = !timing && params.visit_from ? { visit_range: { from: day, to: params.visit_to } } : {};
+      if (timing && day > '2026-09-04') return { ...range, totals: null, items: [], by_month: [],
+        booking_pace: {status: 'not_yet', total: null, months: {}} };
+      return {
+        ...range,
+        items: params.include_items === '1' ? [{visit_at: `${day}T18:00:00+09:00`, party_size: 2,
+          source: 'tabelog', customer_name: '山田', plan_label: '照会用合成プラン'}] : [],
+        totals: { reservation_count: 2 * keys.length },
+        by_month: keys.map(year_month => ({ year_month, reservation_count: 2 })),
+        ...(timing ? { booking_pace: { total: { ...counts, known: keys.length, unknown: keys.length, buckets: [0,0,0,keys.length,0,0,0] },
+          months: Object.fromEntries(keys.map(key => [key, counts])) } } : {}),
+      };
+    },
+  });
+  vm.runInContext([
+    html.slice(html.indexOf('const RESERVATION_IMPORT_COVERAGE ='), html.indexOf('function formatReservationImportCoverageForAi')),
+    html.slice(html.indexOf('async function fetchReservationAiFacts('), html.indexOf('function classifyCohortSide(')),
+    ...['resolveRelativeTimeRefs', 'currentReportHasUsableSales', 'selectReportsForSavedMonthGroup',
+      'monthKeyLabel', 'reportSummaryCustomers', 'dominantChargeCategory', 'resolveChargeCategoryFromSales',
+      'mergeProductLists', 'buildUnifiedAiPeriods', 'wantsSalesForecast', 'formatMonthlyBreakdownLines',
+      'wantsTrend'].map(name => extractFunction(html, name)),
+    `async ${extractFunction(html, 'recoverMissingMonthlyReports')}`,
+    `async ${savedReportSearchSource}`,
+    `async ${extractFunction(html, 'generateLocalConsultantReply')}`,
+  ].join('\n'), env);
+  return { env, calls, search: q => env.searchSavedReportsByQuery(q, [], reports) };
+}
+
+function sanitizedBookingEvidence(env, facts) {
+  const { systemInstruction } = privacyContext.globalThis.JOURNAL_AI_PRIVACY.sanitizePayload({
+    systemInstruction: env.formatReservationFactsForAi(facts),
+  });
+  assert.doesNotMatch(systemInstruction, /山田/);
+  return systemInstruction;
+}
+
+function julyBookingChat(withPos) {
+  const reports = withPos ? ['06', '07', '08'].map(month => ({
+    period: `2026-${month}-01〜2026-${month}-${month === '06' ? 30 : 31}`, totalSales: 12000,
+    sales: [{ date: `2026-${month}-05`, total: 12000, customers: 2, items: [] }],
+  })) : [];
+  const { env, calls } = bookingSearch(reports);
+  const input = { value: '', focus() {} };
+  const traffic = { reads: 0, ai: 0 };
+  const messages = [];
+  Object.assign(env, {
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-07-25T12:00:00+09:00'])); } },
+    aiChatHistory: [], document: { getElementById: () => input, querySelectorAll: () => [] },
+    beginAiChatRun: () => ({ storeKey: env.STORE_KEY }), isCurrentAiChatRun: () => true, finishAiChatRun() {},
+    appendAiChatMessage: (role, text, meta) => messages.push({ role, text, ...meta }),
+    appendAiChatLoading() {}, removeAiChatLoading() {}, classifyJournalChatIntentClient: () => 'data',
+    AI_CHAT_PREFLIGHT_TOTAL_TIMEOUT_MS: 10000, createAiChatPreflightBudget: () => ({ run: fn => fn() }),
+    buildCompactSalesDataForAI: () => ({}), readSavedReports: async () => { traffic.reads++; return reports; },
+    requestNaturalIntentClarification: async () => { traffic.ai++; return {}; },
+    AI_CLIENT: { request: async () => { traffic.ai++; return {}; } },
+  });
+  vm.runInContext(`${extractFunction(html, 'resolveAiChatQuery')}\nasync ${extractFunction(html, 'sendAiChat')}`, env);
+  async function clarify(question) {
+    input.value = question;
+    await env.sendAiChat();
+    assert.deepEqual([traffic.reads, calls.length, traffic.ai], [0, 0, 0], question);
+    assert.equal(messages.at(-1).provider, 'local-query-planner');
+    assert.match(messages.at(-1).text, /期間/);
+    assert.equal(env.aiChatHistory.at(-1).content, messages.at(-1).text);
+    assert.equal(input.disabled, false);
+  }
+  function search(question) {
+    env.aiChatHistory.push({ role: 'user', content: question });
+    return env.searchSavedReportsByQuery(question, env.aiChatHistory, null,
+      { storeKey: env.STORE_KEY, reservationIntent: question });
+  }
+  return { env, calls, clarify, search };
+}
+
+for (const pos of [false, true]) {
+  for (const q of ['2026年7月と8月のどちらにするかは未定。予約件数は？',
+    '8月と7月、どっちにするか決めていません。予約の入り方は？',
+    '2026年か2027年のどちらかの予約件数を教えて', '2027年または2026年の予約件数は？',
+    '予約の入り方を教えて', '予約件数は？']) {
+    test(`July scope: POS=${pos} ${q}`, () => julyBookingChat(pos).clarify(q));
+  }
+  for (const metric of ['予約件数', '予約の入り方']) {
+    for (const [months, reply] of [['7月と8月', '8月で'], ['8月と7月', '2026年8月で']]) {
+      test(`July reply: POS=${pos} ${metric} ${reply}`, async () => {
+        const { env, clarify, search, calls } = julyBookingChat(pos);
+        await clarify(`1か月分だけ、${months}のうちから${metric}を教えて`);
+        const result = await search(reply);
+        const timing = metric.includes('入り方');
+        assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-08', month_to: '2026-08',
+          include_items: '0', ...(timing ? { booking_pace: '1' } : {}) }]);
+        assert.match(env.resolveAiChatQuery(reply, env.aiChatHistory), new RegExp(metric));
+        assert.equal(result.reservationFacts.totals.reservation_count, 2);
+        assert.equal(!!result.reservationFacts.bookingPace, timing);
+      });
+    }
+  }
+  test(`July reply: POS=${pos} only the immediate same-store period answer inherits the metric`, async () => {
+    const { env, clarify, search, calls } = julyBookingChat(pos);
+    await clarify('2026年7月か8月の予約の入り方を教えて');
+    const history = env.aiChatHistory;
+    assert.equal(env.resolveAiChatQuery('8月で', []), '8月で');
+    assert.equal(env.resolveAiChatQuery('8月で', history, 'other'), '8月で');
+    assert.equal(env.resolveAiChatQuery('2026年8月の売上は？', history), '2026年8月の売上は?');
+    const unrelated = await search('売上は？');
+    assert.equal(unrelated?.reservationScopeQuestion, undefined);
+    assert.equal(calls.length, 0);
+    history.push({ role: 'assistant', content: '合成回答' });
+    assert.equal(env.resolveAiChatQuery('8月で', history), '8月で');
+  });
+  test(`July reply: POS=${pos} no initial period, then current month`, async () => {
+    const { clarify, search, calls } = julyBookingChat(pos);
+    await clarify('予約の入り方を教えて');
+    await search('今月でお願いします');
+    assert.deepEqual(calls.map(p => [p.month_from, p.month_to, p.booking_pace, p.include_items]),
+      [['2026-07', '2026-07', '1', '0']]);
+  });
+  for (const [q, months, modes] of [
+    ['2026年6月の予約の入り方と2026年8月の予約件数を教えて', ['06','08'], ['06']],
+    ['2026年8月の予約件数と2026年6月の予約の入り方を教えて', ['06','08'], ['06']],
+    ['2026年6月はリードタイム、7月は予約件数', ['06','07'], ['06']],
+    ['今月の予約件数、先月の予約から来店までの平均日数は？', ['06','07'], ['06']],
+    ['7月分は予約の入り方、8月分は件数を見せて', ['07','08'], ['07']],
+    ['来月の予約は何組？今月の予約は何日前に入った？', ['07','08'], ['07']],
+    ['今月と来月の予約の入り方を比べて', ['07','08'], ['07','08']],
+    ['2026年8月と7月の予約から来店までの平均日数を教えて', ['07','08'], ['07','08']],
+    ['2026年7月の予約と8月の予約、どちらもリードタイムを教えて', ['07','08'], ['07','08']],
+    ['2026年8月の予約件数と7月の予約件数を教えて', ['07','08'], []],
+    ['今月の予約の入り方と先月の予約件数を教えて', ['06','07'], ['07']],
+    ['2026年6月の予約件数と7月の予約の入り方を教えて', ['06','07'], ['07']],
+    ['7月の予約件数と8月の予約件数、両方とも予約の入り方も見せて', ['07','08'], ['07','08']],
+  ]) {
+    test(`July modes: POS=${pos} ${q}`, async () => {
+      const { calls, search } = julyBookingChat(pos);
+      const result = await search(q);
+
+      assert.deepEqual(calls.sort((a,b) => a.month_from.localeCompare(b.month_from)), months.map(month => ({
+        store_key: 'bistrocavacava', month_from: `2026-${month}`, month_to: `2026-${month}`,
+        include_items: '0', ...(modes.includes(month) ? { booking_pace: '1' } : {}),
+      })));
+      assert.equal(result.periods.length, 2);
+      for (const p of result.periods) {
+        assert.equal(!!p.reservationOnly, !pos);
+        assert.equal(p.reservationFacts.totals.reservation_count, 2);
+        assert.equal(!!p.reservationFacts.bookingPace, modes.includes(p.reservationFacts.monthFrom.slice(-2)));
+      }
+    });
+  }
+  test(`July scope: POS=${pos} confirmed periods and history`, async () => {
+    for (const [q, bounds] of [
+      ['2026年7月と8月のどちらも予約件数を教えて', [['07','07'], ['08','08']]],
+      ['2026年8月と7月はどちらの月も予約件数を教えて', [['08','08'], ['07','07']]],
+      ['2026年7月から8月までの予約件数は？', [['07','08']]],
+    ]) {
+      const { calls, search } = julyBookingChat(pos);
+      await search(q);
+      assert.deepEqual(calls.map(p => [p.month_from, p.month_to, p.include_items]),
+        bounds.map(([a,b]) => [`2026-${a}`, `2026-${b}`, '0']), q);
+    }
+    const { env, calls, search } = julyBookingChat(pos);
+    env.aiChatHistory.push({ role: 'user', content: '2026年7月の売上は？' }, { role: 'assistant', content: '合成回答' });
+    await search('予約の入り方を教えて');
+    assert.deepEqual(calls.map(p => [p.month_from, p.month_to, p.booking_pace, p.include_items]),
+      [['2026-07', '2026-07', '1', '0']]);
+  });
+}
+
+// Journal AI is aggregate-only, irrespective of the words used to ask for a list.
+for (const withPos of [false,true]) {
+  for (const q of ['明日の予約者名とコース名を見せて','明日の予約一覧を見せて。ただし、コース名限定でお願いしますね。',
+      '明日の予約一覧を見せて。ただし、表示はコース名限定でお願いしますね。','明日の予約は何組？',
+      '2026年7月の予約一覧を名前付きで見せて','7月と8月の予約一覧を1か月分ずつ見せて',
+      '今月の予約の入り方は？','今月と先月の予約から来店までの平均日数を比較して']) {
+    test(`aggregate only: POS=${withPos} ${q}`, async () => {
+      const {env,calls,search} = bookingSearch(withPos ? [{ period:'2026-09-01〜2026-09-30',totalSales:12000,
+        sales:[{date:'2026-09-05',total:12000,customers:2,items:[]}] }] : []);
+      const fetch = env.adminApiFetch;
+      const row = {customer_name:'合成氏名',plan_label:'合成限定プラン',visit_at:'2026-09-05T18:00:00+09:00'};
+      env.adminApiFetch = async url => ({...await fetch(url), items:[row]});
+      const result = await search(q);
+      const periods = result.multiPeriod ? result.periods : [result];
+      assert.equal(calls.length, /と8月|と先月/.test(q) ? 2 : 1);
+      assert.ok(calls.every(p=>p.include_items==='0'));
+      if (/入り方|平均日数/.test(q)) assert.ok(calls.every(p=>p.booking_pace==='1'));
+      for (const {reservationFacts:f} of periods) {
+        assert.equal(f.totals.reservation_count,2);
+        assert.doesNotMatch(JSON.stringify(f), /合成氏名|合成限定プラン/);
+        const evidence = env.formatReservationFactsForAi({...f,items:[row],itemsIncluded:true});
+        assert.match(evidence,/集計: 予約 2組/);
+        assert.doesNotMatch(evidence,/合成氏名|合成限定プラン|予約客A/);
+      }
+    });
+  }
+}
+
+test('aggregate only: no local key, no embedded reads', async () => {
+  assert.equal(html.includes('reservation-local-names'), false);
+  assert.equal(html.includes('reservationDisplayNames('), false);
+  const {env,calls} = bookingSearch();
+  env.MTALK_EMBED = true;
+  await assert.rejects(env.fetchReservationAiFacts('2026-07','2026-07'),/M-talk/);
+  assert.equal(calls.length,0);
+});
+
+for (const question of [
+  '1か月分だけ、7月と8月のうちから予約件数を教えて', '1か月分だけ、7月と8月のうちから予約一覧を見せて',
+  '2026年7月の予約一覧か8月の予約一覧を見せて',
+  '2026年7月の予約は全部でいくつ、3日の予約一覧も見せて',
+  '2026年7月全体の予約件数と3日の予約件数を教えて',
+  '2026年7月3日の予約件数と7月全体の予約件数を教えて',
+  '2026年7月の予約はいくつ、3日の予約は何組？',
+  '7月の予約は全部で幾つ、3日も教えて',
+  '2026年7月か8月の予約件数を教えて',
+  '2026年8月か7月の予約件数を教えて',
+  '8月の予約件数または7月の予約件数を教えて',
+  '2026年7月の予約件数と8月〜9月の予約件数を見せて',
+  '2026年7月分の予約総数と3日の組数を比較して',
+  '2026年7月3日の予約は何件？7月の予約は何組？',
+  '2026年7月の予約一覧か、それとも8月の予約一覧を見せて',
+  '2026年7月の予約一覧、それとも8月の予約一覧を見せて',
+  '2026年7月か、もしくは8月の予約一覧を見せて',
+  '2026年7月または、8月の予約一覧を見せて',
+  '2026年7月全体の予約件数と3日の予約一覧を教えて',
+  '7月全体の予約件数と3日の予約一覧',
+  '7月の予約件数、3日の予約一覧を見せて',
+  '７月分は予約一覧、同月３日は件数を教えて',
+  '7月の予約件数と3〜5日の予約一覧を見せて',
+  '7月のゲスト名と3日の予約件数を教えて',
+  '2026年7月の予約件数、3日分は一覧を見せて',
+  '2026年7月は件数だけ。3日の予約者名も教えて',
+  '2026年7月の予約者名と3日の件数を教えて',
+  '2026年7月の予約件数と3〜5日の予約一覧を見せて',
+  '2026年7月3日の予約一覧と同月全体の予約件数を教えて',
+  '2026年7月の予約一覧と、8月の予約一覧のどちらか一方を見せて',
+  ...['一方','片方','いずれか','一つ','ひとつ','1つ','どちらか一方','1か月だけ','一ヶ月だけ'].flatMap(choice => [
+    `7月と8月のうち${choice}の月の予約件数だけ教えて`,
+    `7月と8月のうち${choice}の予約一覧を見せて`,
+  ]),
+  '2026年7月の予約一覧または8月の予約一覧を見せて',
+  '2026年7月全体の予約件数と同月3日の予約一覧を見せて',
+  '2026年7月の予約件数と7月3日の予約の詳細を教えて',
+  '2026年7月の予約件数と7月3日の予約の内容を教えて',
+  '2026年7月の予約件数と7月3日の予約のアレルギーを教えて',
+  '2026年7月の予約件数と7月3日の予約の来店履歴を教えて',
+]) for (const withPos of [false, true]) test(`preflight scope: POS=${withPos} ${question}`, async () => {
+  const { env, calls } = bookingSearch();
+  let reads = 0;
+  env.readSavedReports = async () => {
+    reads++;
+    return withPos ? [{ period:'2026-07-01〜2026-07-31', totalSales:12000 }] : [];
+  };
+  const result = await env.searchSavedReportsByQuery(question);
+  assert.deepEqual([!!result?.reservationScopeQuestion, reads, calls.length], [true, 0, 0]);
+});
+
+for (const question of [
+  '2026年7月の予約は来店の4〜7日前が何組？',
+  '2026年7月の予約は来店の4日～7日前が何組？',
+  '2026年7月の予約は来店の3日前、7日前、14日前に何組？',
+  '2026年7月の予約は3日前と7日前がそれぞれ何組？',
+  '2026年7月の予約で8～14日前と15〜30日前の組数は？',
+  '2026年7月の予約は来店の7日前までと14日前までに何組？',
+  '2026年7月の予約は来店の7日前から4日前までが何組？',
+  '2026年7月の予約は来店の 4 〜 7 日 前 が何組？',
+  '2ヶ月前の予約で来店の7日前に確定した組数は？',
+  '2026年7月の予約のリードタイムが4〜7日の組数は？',
+  '2026年7月の予約の入り方を当日、前日、2〜3日、4〜7日、8〜14日、15〜30日、31日以上で教えて',
+  '2026年7月の予約のリードタイムが4日～7日の組数は？',
+  '2026年7月の予約でリードタイムが4日前〜7日前と8日前〜14日前の組数を比較',
+  '2026年7月の予約の入り方を当日・前日・2日前〜3日前・4日前〜7日前・8日前〜14日前・15日前〜30日前・31日前以上で教えて',
+  '2026年7月の予約で4日前～7日前と8日前～14日前を比べて',
+]) {
+  test(`booking lead times keep the full visit month: ${question}`, async () => {
+    const { calls, search } = bookingSearch();
+    await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+      include_items: '0', booking_pace: '1' }]);
+  });
+}
+
+for (const [question, month] of [
+  ['2026年7月の予約でリードタイムが4〜7日の予約は何組？', '2026-07'],
+  ['今月の予約でリードタイムが15日〜30日の予約は何組？', '2026-09'],
+  ['今月の予約でリードタイムが 8日から14日 の来店は何件？', '2026-09'],
+  ['2026年7月の予約でリードタイムが4〜7日の一覧は何件？', '2026-07'],
+  ['2026年7月の予約で4日前〜7日前と、8日前〜14日前の組数を比較', '2026-07'],
+  ['2026年7月の予約の入り方は？4日前〜7日前は何組？', '2026-07'],
+  ['2026年7月の予約で4日前〜7日前の組数と8日前〜14日前の組数を比較', '2026-07'],
+  ['今月の予約で2日前から3日前は何組？', '2026-09'],
+  ['今月の予約で15日前〜30日前は何組？', '2026-09'],
+  ['今月の予約で4日〜7日の組数と8日〜14日の組数を比較', '2026-09'],
+]) {
+  test(`fixed lead bands do not depend on connectors: ${question}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const { reservationFacts } = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: month, month_to: month,
+      include_items: '0', booking_pace: '1' }]);
+    const evidence = sanitizedBookingEvidence(env, reservationFacts);
+    assert.match(evidence, /推定対象1組・不明1組.*4〜7日1組.*8〜14日0組.*15〜30日0組/);
+    assert.doesNotMatch(evidence, /照会用合成プラン/);
+    const resolved = env.resolveRelativeTimeRefs(question);
+    assert.equal(env.extractDayScope(resolved), null);
+    assert.equal(env.hasReservationBandComparison(resolved), question.includes('比較'));
+  });
+}
+
+for (const [condition, count] of [
+  ['リードタイムが4〜7日と8〜14日の予約はそれぞれ何組？', 2],
+  ['リードタイムが4日から7日の予約と、8日から14日の予約を比較して', 2],
+  ['リードタイムは2〜3日や4〜7日、8〜14日の予約は何件？', 3],
+  ['リードタイム（４日～７日／８日～１４日・１５日～３０日）の予約はそれぞれ何組？', 3],
+  ['リードタイムが 4 日 ~ 7 日 および 8 日 - 14 日 の来店は何件？', 2],
+  ['日数帯が4〜7日の予約は何組？', 1],
+  ['日数帯：4〜7日、8〜14日、15〜30日の予約を比較', 3],
+  ['予約の入り方を当日と前日と2〜3日と4〜7日の予約で比較', 4],
+  ['来店までの日数が4日〜7日と8日〜14日の予約は何組？', 2],
+  ['リードタイムが4日前〜7日前と8〜14日の一覧は何件？', 2],
+  ['リードタイムが4〜7日の組と8〜14日の組はそれぞれ何組？', 2],
+  ['リードタイムが4〜7日だった予約と8〜14日だった予約はそれぞれ何組？', 2],
+  ['リードタイムが4〜7日だったお客様のグループと8〜14日のグループの比較', 2],
+  ['リードタイムの分布は？4〜7日は何組？', 1],
+  ['リードタイムの区分が4〜7日と8〜14日の予約は各何件？', 2],
+  ['日数帯が4〜7日の予約と8〜14日の予約と15〜30日の予約は何件？', 3],
+  ['リードタイムが4〜7日、そして8〜14日と15〜30日の予約は何組？', 3],
+  ['リードタイムが4〜7日＆8〜14日の予約は何件？', 2],
+  ['リードタイムが4〜7日の予約は何組？', 1],
+]) {
+  const question = `2026年7月の予約で${condition}`;
+  test(`metric band group: ${question}`, async () => {
+    const { calls, env, search } = bookingSearch();
+    const { reservationFacts } = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+      include_items: '0', booking_pace: '1' }]);
+    const resolved = env.resolveRelativeTimeRefs(question);
+    assert.equal(env.extractDayScope(resolved), null);
+    assert.equal(env.classifyReservationTimeRefs(resolved).bands.length, count);
+    assert.equal(env.hasReservationBandComparison(resolved), count > 1);
+    const evidence = sanitizedBookingEvidence(env, reservationFacts);
+    assert.match(evidence, /対象期間: 2026-07〜2026-07/);
+    assert.match(evidence, /2026-07 来店予定：2組.*推定対象1組・不明1組.*当日0組／前日0組／2〜3日0組／4〜7日1組／8〜14日0組／15〜30日0組／31日以上0組/);
+    assert.doesNotMatch(evidence, /照会用合成プラン|\/ 予約客A \//);
+  });
+}
+
+for (const question of [
+  '2026年7月15日〜20日の予約でリードタイムが4〜7日と8〜14日の予約はそれぞれ何組？',
+  '2026年7月の予約でリードタイムが4〜7日と8〜14日の予約は何組？来店日は15日〜20日',
+  '2026年7月の予約でリードタイムが4〜7日と8〜14日、来店日が15日〜20日の件数は？',
+]) {
+  test(`metric band group preserves visit window: ${question}`, async () => {
+    const { calls, env, search } = bookingSearch();
+    const { reservationFacts } = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+      visit_from: '2026-07-15', visit_to: '2026-07-20', include_items: '0', booking_pace: '1' }]);
+    assert.equal(env.classifyReservationTimeRefs(question).bands.length, 2);
+    assert.match(sanitizedBookingEvidence(env, reservationFacts), /対象期間: 2026-07-15〜2026-07-20/);
+  });
+}
+
+test('a lead-time condition on reservations preserves a separate visit window', async () => {
+  const { calls, search, env } = bookingSearch();
+  const { reservationFacts } = await search('2026年7月15日〜20日の予約でリードタイムが4〜7日の予約は何組？');
+  assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+    visit_from: '2026-07-15', visit_to: '2026-07-20', include_items: '0', booking_pace: '1' }]);
+  assert.match(sanitizedBookingEvidence(env, reservationFacts), /推定対象1組・不明1組.*4〜7日1組/);
+});
+
+for (const [period, from, to] of [['2026年7月15日〜20日', '2026-07-15', '2026-07-20'],
+  ['2026年7月4日〜7日', '2026-07-04', '2026-07-07'], ['7日前から今日まで', '2026-08-28', '2026-09-04']]) {
+  test(`booking bands preserve visit dates: ${period}`, async () => {
+    const { calls, search } = bookingSearch();
+    await search(`${period}の予約のリードタイムが4〜7日の組数は？`);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: from.slice(0, 7), month_to: to.slice(0, 7),
+      visit_from: from, visit_to: to, include_items: '0', booking_pace: '1' }]);
+  });
+}
+
+for (const bands of ['当日と前日', '当日予約と前日予約', '当日と7日前', '当日と31日以上', '4日前〜7日前と8日前〜14日前']) {
+  test(`current booking bands request timing data: ${bands}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const result = await search(`今月の予約で${bands}の組数を比較して`);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-09', month_to: '2026-09',
+      include_items: '0', booking_pace: '1' }]);
+    assert.match(env.formatReservationFactsForAi(result.reservationFacts), /当日0組.*前日0組/);
+  });
+}
+
+for (const phrase of ['前日予約は何組？','当日に入ったのは何組？','前日に入ったのは何件？',
+  '当日分は何件？','前日は何組？','来店当日の予約は何組？','当日予約の割合は？','前日の割合は？']) {
+  test(`single booking band: ${phrase}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const { reservationFacts } = await search(`今月の予約で${phrase}`);
+    assert.deepEqual(calls, [{ store_key:'bistrocavacava', month_from:'2026-09', month_to:'2026-09',
+      include_items:'0', booking_pace:'1' }]);
+    assert.match(env.formatReservationFactsForAi(reservationFacts), /推定対象1組・不明1組.*当日0組.*前日0組/);
+  });
+}
+
+test('booking calendar ranges preserve both visit dates across a month boundary', async () => {
+  const { calls, search } = bookingSearch();
+  await search('7日前から今日までの予約の入り方は？');
+  await search('7日前から3日前までの予約は何組？');
+  await search('7日前の予約は何組？');
+  await search('2026年7月15日の予約は来店の4〜7日前が何組？');
+  await search('7日前〜3日前の予約は何組？');
+  await search('7日前から3日前までの予約で4日前〜7日前と8日前〜14日前を比較');
+  await search('予約は7日前から今日まで何組？');
+  await search('予約は7日前から3日前まで何組？');
+  assert.deepEqual(calls.map(c => [c.visit_from, c.visit_to, c.include_items]), [
+    ['2026-08-28', '2026-09-04', '0'], ['2026-08-28', '2026-09-01', '0'],
+    ['2026-08-28', '2026-08-28', '0'], ['2026-07-15', '2026-07-15', '0'],
+    ['2026-08-28', '2026-09-01', '0'], ['2026-08-28', '2026-09-01', '0'],
+    ['2026-08-28', '2026-09-04', '0'], ['2026-08-28', '2026-09-01', '0'],
+  ]);
+});
+
+const juneSales = [{ period: '2026-06-01〜2026-06-30', totalSales: 12000 }];
+for (const q of ['2026年7月の予約者は何組？名前は不要','2026年7月の予約内容は不要、平均リードタイムだけ教えて']) {
+  test('release-blocker: ' + q, async () => {
+    const {calls, search} = bookingSearch(); await search(q);
+    assert.equal(calls[0]?.include_items,'0');
+  });
+}
+test('ordinary upcoming day totals never need customer records or a historical cutoff', async () => {
+  const {env, search} = bookingSearch();
+  const calls = [];
+  env.adminApiFetch = async url => {
+    const p = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+    calls.push(p);
+    return {totals:{reservation_count:7}, visit_range:{from:p.visit_from, to:p.visit_to}, items:[]};
+  };
+  for (const question of ['今日の予約は何組？','明日の予約は何組？','来週の予約状況は？']) {
+    const result = await search(question);
+    assert.equal(result?.reservationFacts?.totals?.reservation_count, 7, question);
+    assert.equal(calls.at(-1)?.include_items, '0');
+    assert.equal(calls.at(-1)?.booking_pace, undefined);
+    assert.ok(calls.at(-1)?.visit_from && calls.at(-1)?.visit_to);
+  }
+});
+
+test('explicit privacy exclusions override history, and the offline answer includes all bands', async () => {
+  const {calls, env} = bookingSearch();
+  await env.searchSavedReportsByQuery('予約の平均だけ。氏名はいりません', [{role:'user',content:'2026年7月の予約一覧を見せて'}], []);
+  assert.equal(calls.at(-1)?.include_items, '0');
+  const reply = await env.generateLocalConsultantReply('2026年7月の予約の入り方は？', {});
+  assert.match(reply, /当日0組.*4〜7日1組.*31日以上0組/);
+});
+
+test('reservation summaries: no detail despite negated name or list requests', async () => {
+  const {calls, search} = bookingSearch();
+  for (const q of ['予約の入り方を見たい。氏名は必要ありません', '名前を表示せずに予約者を集計して',
+    '予約者名はいらないので件数を教えて', '予約者一覧は要りません、何組ですか？', '予約の内容はなしで予約者の平均を教えて']) {
+    await search('2026年7月の' + q);
+    assert.equal(calls.pop()?.include_items, '0', q);
+  }
+});
+
+test('past daily timing stays historical and cannot accept an ordinary daily zero', async () => {
+  const { env, search, calls } = bookingSearch();
+  const question = '昨日の予約の平均リードタイムは？';
+  const { reservationFacts } = await search(question);
+  assert.equal(calls[0].booking_pace, '1');
+  assert.equal(calls[0].visit_from, '2026-09-03');
+  assert.equal(reservationFacts.visitRange, undefined);
+  assert.match(sanitizedBookingEvidence(env, reservationFacts), /推定対象1組/);
+  env.adminApiFetch = async () => ({ totals: { reservation_count: 0 }, items: [], truncated: false,
+    visit_range: { from: '2026-09-03', to: '2026-09-03' } });
+  assert.equal((await search(question)).reservationFacts, undefined);
+});
+
+test('confirmed daily zero reaches AI formatting and the local answer without customer rows', async () => {
+  const { env, search, calls } = bookingSearch();
+  const question = '明日の予約は何件？';
+  env.adminApiFetch = async url => {
+    calls.push(Object.fromEntries(new URL(url, 'https://test.invalid').searchParams));
+    return { totals: { reservation_count: 0 }, visit_range: { from: '2026-09-05', to: '2026-09-05' },
+      by_month: [], items: [], truncated: false };
+  };
+  const result = await search(question);
+  assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-09', month_to: '2026-09',
+    visit_from: '2026-09-05', visit_to: '2026-09-05', include_items: '0' }]);
+  assert.equal(result.reservationFacts?.totals?.reservation_count, 0);
+  assert.equal(result.reservationOnly, true);
+  const text = env.formatReservationFactsForAi(result.reservationFacts);
+  assert.match(text, /2026-09-05〜2026-09-05/);
+  assert.match(text, /集計: 予約 0組/);
+  assert.match(await env.generateLocalConsultantReply(question, {}), /予約 0組/);
+  assert.equal(env.formatReservationFactsForAi({ totals: { reservation_count: 0 } }), '');
+});
+
+test('daily zero requires complete matching dates and a successful ordinary lookup', async () => {
+  const { env, search } = bookingSearch();
+  const zero = { totals: { reservation_count: 0 }, visit_range: { from: '2026-09-05', to: '2026-09-05' }, items: [], truncated: false };
+  env.console = { ...console, warn() {} };
+  for (const response of [
+    { ...zero, visit_range: { from: '2026-09-05', to: '2026-09-06' } },
+    { ...zero, visit_range: undefined }, { ...zero, truncated: true }, { ...zero, error: 'failed' },
+    { ...zero, truncated: undefined }, { ...zero, store_key: 'different-store' },
+    { ...zero, period: { month_from: '2026-08', month_to: '2026-08' } },
+    { ...zero, totals: {} }, { ...zero, totals: { reservation_count: null } },
+    { ...zero, booking_pace: { unavailable: true } }, new Error('offline'),
+  ]) {
+    env.adminApiFetch = async () => { if (response instanceof Error) throw response; return response; };
+    const result = await search('明日の予約は何件？');
+    assert.equal(result.reservationFacts, undefined);
+    assert.ok(result.loadError, JSON.stringify(response));
+  }
+  env.adminApiFetch = async () => ({ totals: null, booking_pace: { status: 'not_yet', total: null }, items: [] });
+  assert.equal((await search('明日の予約の入り方は？')).reservationFacts, undefined);
+  let called = false;
+  env.adminApiFetch = async () => { called = true; return zero; };
+  env.STORE_KEY = 'uncovered';
+  assert.equal((await search('明日の予約は何件？')).reservationFacts, undefined);
+  assert.equal(called, false);
+});
+
+test('ordinary day counts do not guess from a response to a different day', async () => {
+  const {env, search} = bookingSearch();
+  env.adminApiFetch = async () => ({totals:{reservation_count:1},visit_range:{from:'2026-09-06',to:'2026-09-06'},items:[]});
+  const result = await search('明日の予約は何組？');
+  assert.ok(result.loadError);
+});
+
+test('release-blocker: full-month bands',async()=>{
+  const {calls,search}=bookingSearch(); await search('2026年7月の予約の入り方を当日・前日・2日〜3日・4日〜7日・8日〜14日・15日〜30日・31日以上で教えて');
+  assert.deepEqual(calls.map(c=>[c.visit_from,c.visit_to]),[[undefined,undefined]]);
+});
+test('release-blocker: effective label', async()=>{
+  const {search}=bookingSearch();const r=await search('2026年5月以降の予約の入り方を月別に教えて'); assert.doesNotMatch(r.label,/2999/);
+});
+test('release-blocker: missing POS labels', async()=>{
+  const {search}=bookingSearch(juneSales);const r=await search('2026年7月までの予約の入り方を月別に教えて'); assert.equal(r.missingPeriods?.filter(k=>k.startsWith('19')).length||0,0);
+});
+test('release-blocker: explicit threshold comparison',async()=>{
+  const {calls,search}=bookingSearch();const r=await search('2026年7月の予約で来店の4〜7日前と8〜14日前を比較'); assert.deepEqual([!!r.needsIntentClarification,calls.length],[false,1]);
+});
+for (const reports of [[], juneSales]) {
+  for (const [period, end] of [['2026年5月以降', '2026-09'], ['2026年7月まで', '2026-07'],
+    ['2026年5月〜10月', '2026-10']]) {
+    test(`booking range ${period} with ${reports.length} POS months`, async () => {
+      const { calls, search, env } = bookingSearch(reports);
+      // UTCではまだ8月、JSTでは9月。
+      env.Date = class extends Date {
+        constructor(...args) { super(...(args.length ? args : ['2026-08-31T15:05:00Z'])); }
+      };
+      const result = await search(`${period}の予約の入り方を月別に教えて`);
+      assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-05', month_to: end,
+        include_items: '0', booking_pace: '1' }]);
+      if (reports.length) assert.equal(result.totalSales, 12000);
+      else assert.equal(result.reservationOnly, true);
+    });
+  }
+}
+
+test('booking open range starting after the current JST month never sends reversed bounds', async () => {
+  for (const reports of [[], [{ period: '2026-10-01〜2026-10-31', totalSales: 12000 }]]) {
+    const { calls, search } = bookingSearch(reports);
+    await search('2026年10月以降の予約の入り方を月別に教えて');
+    assert.deepEqual(calls, []);
+  }
+});
+
+const bookingComparison = '2026年5月〜7月と2026年9月〜10月の予約の入り方を比較して';
+
+test('booking comparison spans missing POS endpoints and a second reservation-only range', async () => {
+  const { calls, search, env } = bookingSearch([{ title: '月間売上レポート（2026年6月）',
+    period: '2026-06-01〜2026-06-30', totalSales: 12000, foodTotal: 8000, drinkTotal: 4000, totalCustomers: 3, salesCount: 2 }]);
+  const result = await search(bookingComparison);
+  assert.deepEqual(calls.map(c => [c.month_from, c.month_to]), [['2026-05','2026-07'], ['2026-09','2026-10']]);
+  assert.equal(result.multiPeriod, true);
+  const [first, second] = result.periods;
+  assert.equal(first.totalSales, 12000);
+  assert.deepEqual(Array.from(first.reservationFacts.walkInMonthly, m => m.key), ['2026-06']);
+  assert.deepEqual(Array.from(result.missingPeriods), ['2026年5月', '2026年7月']);
+  assert.equal(second.reservationOnly, true);
+  assert.ok(second.totalSales == null);
+  assert.equal(env.buildUnifiedAiPeriods(result).length, 1);
+  const text = env.formatReservationFactsForAi(second.reservationFacts);
+  assert.match(text, /推定対象2組・不明2組/);
+  assert.doesNotMatch(text, /POS 0組|売上 ¥0/);
+  const reply = await env.generateLocalConsultantReply(bookingComparison, {});
+  assert.match(reply, /12,000/);
+  assert.match(reply, /予約.*6組/);
+  assert.match(reply, /予約.*4組/);
+  assert.doesNotMatch(reply, /¥0|比で総売上/);
+});
+
+test('booking comparison without sales keeps both periods and never reports zero yen', async () => {
+  const { calls, search, env } = bookingSearch();
+  const result = await search(bookingComparison);
+  assert.equal(result.multiPeriod, true);
+  assert.deepEqual(calls.map(c => [c.month_from, c.month_to]), [['2026-05','2026-07'], ['2026-09','2026-10']]);
+  assert.ok(result.periods.every(p => p.reservationOnly && p.totalSales == null));
+  assert.equal(env.buildUnifiedAiPeriods(result).length, 0);
+  for (const question of [bookingComparison, '2026年7月の予約の入り方は？']) {
+    const reply = await env.generateLocalConsultantReply(question, {});
+    assert.match(reply, /予約.*組/);
+    assert.doesNotMatch(reply, /¥0|比で総売上/);
+  }
+});
+
+for (const reports of [[], juneSales]) {
+  test(`booking single year with ${reports.length} POS months requests all covered months`, async () => {
+    const { calls, search } = bookingSearch(reports);
+    const result = await search('2026年の予約の入り方を月別に教えて');
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-05', month_to: '2026-12',
+      include_items: '0', booking_pace: '1' }]);
+    assert.equal(result.reservationFacts.byMonth.length, 8);
+    if (reports.length) {
+      assert.equal(result.totalSales, 12000);
+      assert.deepEqual(Array.from(result.reservationFacts.walkInMonthly, m => m.key), ['2026-06']);
+    } else {
+      assert.equal(result.reservationOnly, true);
+      assert.equal(result.totalSales, null);
+    }
+  });
+}
+
+test('booking year comparisons respect the start of reservation coverage', async () => {
+  const { calls, search } = bookingSearch();
+  await search('2026年と2027年の予約の入り方を比較');
+  assert.deepEqual(calls.map(c => [c.month_from, c.month_to]), [['2026-05','2026-12'], ['2027-01','2027-12']]);
+});
+
+test('booking comparisons with an open start use reservation coverage, not the first 120 months since 1900', async () => {
+  for (const reports of [[], [{ period: '2026-06-01〜2026-06-30', totalSales: 12000 }]]) {
+    const { calls, search } = bookingSearch(reports);
+    await search('2026年7月までと、それ以降の2026年10月までの予約の入り方を比較');
+    assert.deepEqual(calls.map(c => [c.month_from, c.month_to]), [['2026-05','2026-07'], ['2026-08','2026-10']]);
+  }
+});
+
+test('booking local response with only reservation evidence does not invent sales', async () => {
+  const { env } = bookingSearch();
+  const reply = await env.generateLocalConsultantReply('2026年7月の予約の入り方は？', {});
+  assert.doesNotMatch(reply, /¥0|総売上高/);
+  assert.match(reply, /推定対象1組・不明1組/);
+});
+
 test('reservation-only and day-scope queries do not require a saved sales report', () => {
   assert.match(html, /function isReservationFocusedQuery\(query\)/);
   assert.match(savedReportSearchSource, /async function tryReservationOnlyMonthRange/);
@@ -1492,7 +2181,7 @@ test('reservation-only and day-scope queries do not require a saved sales report
     'empty saved reports must still allow journal product-timeline questions',
   );
   assert.match(html, /function reservationJstDateKeyForClient\(value\)/);
-  assert.match(savedReportSearchSource, /enrichReservationFacts\([\s\S]*q,\s*true/);
+  assert.match(savedReportSearchSource, /enrichReservationFacts\([\s\S]*q,\s*\{ \.\.\.queryRequestOptions, visitFrom:/);
   assert.match(savedReportSearchSource, /async function tryProductTimelineFallback/);
   assert.match(savedReportSearchSource, /journalProductSearchOnly:\s*true/);
   assert.match(html, /verifiedData\.journalProductSearchOnly/);
@@ -3014,7 +3703,7 @@ test('same-store report replacement invalidates report and chat runs and release
 test('optional journal enrich APIs keep the captured store and shared abort signal', () => {
   const helpers = html.slice(
     html.indexOf('async function searchCloudJournalProducts'),
-    html.indexOf('function wantsReservationAiDetail'),
+    html.indexOf('function resolveReservationVisitWindows'),
   );
   assert.match(helpers, /options\.storeKey \|\| STORE_KEY/);
   assert.match(helpers, /timeoutMs:\s*options\.timeoutMs/);
@@ -3029,7 +3718,7 @@ test('optional journal enrich APIs keep the captured store and shared abort sign
   assert.match(planner, /enrichProductTimelineFacts\([\s\S]*detailRequestOptions/);
   assert.match(planner, /enrichCourseLineupFacts\(q, productTimelineFacts, detailRequestOptions\)/);
   assert.match(planner, /enrichJournalCohortComparisons\([\s\S]*detailRequestOptions/);
-  assert.match(planner, /enrichReservationFacts\(monthlyBreakdown, q, false, detailRequestOptions\)/);
+  assert.match(planner, /enrichReservationFacts\(monthlyBreakdown, q, \{\s*\.\.\.detailRequestOptions, requestedMonths\s*\}\)/);
 });
 
 test('every post-start chat failure releases the loading state and input lock', () => {
