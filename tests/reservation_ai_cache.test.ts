@@ -9,6 +9,201 @@ import {
   reservationJstDateKey,
 } from "../supabase/functions/_shared/reservation_ai_cache.ts"
 
+async function reservationTestSource() {
+  const { stripTypeScriptTypes } = await import("node:module")
+  const { runInNewContext } = await import("node:vm")
+  const src = await readFile(new URL("../supabase/functions/admin-api/index.ts", import.meta.url), "utf8")
+  return { stripTypeScriptTypes, runInNewContext, src }
+}
+
+test("Journal booking pace: JST, original notifications only, complete denominator and privacy", async () => {
+  const { stripTypeScriptTypes, runInNewContext, src } = await reservationTestSource()
+  const start = src.indexOf("async function reservationBookingPace(")
+  assert.ok(start >= 0, "booking pace must be implemented")
+  const compute = runInNewContext(stripTypeScriptTypes(src.slice(start, src.indexOf("async function fetchReservationAiFactsLive(", start))) + "\nreservationBookingPace", {
+    reservationJstDateKey, parseReservationCalendarDetail: JSON.parse,
+  })
+  const row = (id: string, extra = {}) => ({ source: "tabelog", gmail_message_id: id,
+    visit_at: "2026-06-30T15:30:00Z", created_at: "2026-06-30T15:20:00Z", customer_name: "PRIVATE",
+    reservation_detail: JSON.stringify({ v: 1, source: "tabelog", eventType: null }), ...extra })
+  const rows = [row("a"), row("b"), row("c"), row("d"), row("missing"), row("late"),
+    row("manual", { source: "manual" }), row("changed", { reservation_detail: '{"v":1,"source":"tabelog","eventType":"予約変更"}' }),
+    row("cancel", { _is_cancelled: true }), row("edited", { manual_edited_at: "2026-06-30" })]
+  const stamps: Record<string,string> = { a:"2026-06-30T15:00:00Z", b:"2026-06-30T14:59:59Z", c:"2026-06-23T15:00:00Z", d:"2026-05-30T15:00:00Z", late:"2026-06-30T16:00:00Z" }
+  const db = { from(table: string) {
+    assert.equal(table, "gmail_reservation_alert_logs")
+    return { select(cols: string) {
+      assert.equal(cols.replaceAll(" ", ""), "gmail_message_id,gmail_internal_date")
+      return { in(key: string, ids: string[]) {
+        assert.equal(key, "gmail_message_id")
+        assert.deepEqual([...ids], ["a", "b", "c", "d", "missing", "late"])
+        return { data: Object.entries(stamps).map(([gmail_message_id, gmail_internal_date]) => ({gmail_message_id, gmail_internal_date})) }
+      } }
+    } }
+  } }
+  const result = JSON.parse(JSON.stringify(await compute(db, rows)))
+  assert.deepEqual(result.total, { known:4, unknown:5, mean:9.8, median:4, buckets:[1,1,0,1,0,0,1] })
+  assert.deepEqual(result.months["2026-07"], result.total)
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|gmail|2026-06-30/)
+  const offline = await compute({ from() { throw Error("offline") } }, rows)
+  assert.equal(offline.unavailable, true)
+  assert.equal(offline.total.unknown, 9)
+  assert.equal(offline.total.mean, null)
+  assert.match(src, /await reservationBookingPace\(supabase, rawItems\)/)
+})
+
+// Run the real route, paged visit filters and aggregation without starting the Edge server.
+async function reservationFactsAtMidnight(store = "bistrocavacava") {
+  const { stripTypeScriptTypes, runInNewContext, src } = await reservationTestSource()
+  const helpers = ["normalizeReservationStoreScope", "normalizeCalendarMonthParam", "listCalendarMonthsInclusive",
+    "buildJstMonthRange", "normalizeReservationSourceFilter", "getReservationSourceTables", "buildCalendarVisitMonthLabel",
+    "parseReservationPartySize", "isRecord", "toSafeString", "clampInt"].map(name => {
+    const start = src.indexOf(`function ${name}(`)
+    assert.ok(start >= 0, name)
+    return src.slice(start, src.indexOf("\n}", start) + 2)
+  })
+  const route = src.slice(src.indexOf("async function reservationBookingPace("), src.indexOf("async function rebuildReservationAiDailyCache("))
+  const now = "2026-06-30T15:00:00.000Z" // July 1 00:00 JST
+  const fetchFacts = runInNewContext(stripTypeScriptTypes([...helpers, route, "fetchReservationAiFacts"].join("\n")), {
+    Date: class extends Date {
+      constructor(value: string | number = now) { super(value) }
+      static now() { return Date.parse(now) }
+    }, URL, reservationJstDateKey, annotateReservationChronology, mergeReservationAiFactsPayloads,
+    RESERVATION_AI_FACTS_MAX_MONTHS: 24, RESERVATION_AI_FACTS_DEFAULT_LIMIT: 300, RESERVATION_AI_FACTS_MAX_LIMIT: 500,
+    RESERVATION_EVENT_FETCH_MAX_ROWS: 100000, RESERVATION_EVENT_PAGE_SIZE: 1000, RESERVATION_AI_CACHE_STALE_MS: 3600000,
+    RESERVATION_EVENT_SELECT_COLUMNS: "*", MANUAL_RESERVATION_SELECT_COLUMNS: "*",
+    buildReservationCalendarItem: (source: string, row: object) => ({ source, ...row }),
+    reservationCalendarItemMatchesStoreScope: () => true, resolveReservationCalendarItemStoreKey: () => store,
+    isReservationCancellationRow: () => false, extractReservationNoFromReservationRow: () => "",
+    buildReservationEffectiveSummaryLookup: () => null, parseReservationCalendarDetail: JSON.parse,
+  })
+  const visits = ["2026-06-30T14:59:59.999Z", now, "2026-06-30T15:00:00.001Z", "2026-07-15T09:00:00Z", "2026-07-31T15:00:00Z"]
+  const tables: string[] = []
+  const notifications: string[] = []
+  const db = { from(table: string) {
+    tables.push(table)
+    let rows = table === "tabelog_reservation_visit_events" ? visits.map((visit_at, id) => ({
+      id: id + 1, visit_at, gmail_message_id: `msg${id}`, party_size_label: "2名",
+      reservation_detail: JSON.stringify({ v: 1, source: "tabelog", eventType: null }),
+    })) : []
+    return {
+      select() { return this }, order() { return this }, range() { return this }, eq() { return this }, limit() { return this },
+      gte(key: string, at: string) { assert.equal(key, "visit_at"); rows = rows.filter(r => r.visit_at >= at); return this },
+      lt(key: string, at: string) { assert.equal(key, "visit_at"); rows = rows.filter(r => r.visit_at < at); return this },
+      lte(key: string, at: string) { assert.equal(key, "visit_at"); rows = rows.filter(r => r.visit_at <= at); return this },
+      get data() { return rows },
+      in(_key: string, ids: string[]) {
+        notifications.push(...ids)
+        return { data: ids.map(gmail_message_id => ({ gmail_message_id, gmail_internal_date: "2026-06-30T01:00:00Z" })) }
+      },
+    }
+  } }
+  async function request(params: string) {
+    const url = new URL(`https://test.invalid/reservations/ai-facts?store_key=${store}&${params}`)
+    return JSON.parse(JSON.stringify(await fetchFacts(db, url)))
+  }
+  return { request, tables, notifications, visits }
+}
+
+test("Journal booking pace: include JST midnight itself but not later today, later this month or next month", async () => {
+  const { request, notifications, visits } = await reservationFactsAtMidnight()
+  const facts = await request("booking_pace=1&month_from=2026-06&month_to=2026-08&include_items=1")
+  assert.deepEqual(facts.booking_pace.total, { known: 2, unknown: 0, mean: 0.5, median: 0.5, buckets: [1, 1, 0, 0, 0, 0, 0] })
+  assert.deepEqual(Object.keys(facts.booking_pace.months), ["2026-06", "2026-07"])
+  assert.equal(facts.booking_pace.months["2026-07"].known, 1)
+  assert.equal(facts.totals.reservation_count, 2)
+  assert.equal(facts.totals.guest_total, 4)
+  assert.deepEqual(facts.by_month.map((m: {year_month: string; reservation_count: number}) => [m.year_month, m.reservation_count]), [["2026-06", 1], ["2026-07", 1]])
+  assert.deepEqual(facts.items, [])
+  assert.deepEqual(notifications, ["msg0", "msg1"])
+  assert.equal(facts.period.month_to, "2026-07")
+  assert.match(facts.notes.join("\n"), /2026-07-01 00:00:00.*JST.*まで.*部分集計/)
+})
+
+test("Journal booking pace: preserve earlier visit_to and month end, cap today's summary", async () => {
+  const { request } = await reservationFactsAtMidnight()
+  const past = await request("booking_pace=1&month=2026-06&visit_from=2026-06-29&visit_to=2026-06-29")
+  assert.equal(past.totals.reservation_count, 0)
+  assert.equal(past.booking_pace.total.known, 0)
+  assert.doesNotMatch(past.notes.join("\n"), /部分集計|未到来/)
+  const june = await request("booking_pace=1&month=2026-06")
+  assert.equal(june.totals.reservation_count, 1)
+  assert.doesNotMatch(june.notes.join("\n"), /部分集計|未到来/)
+  const today = await request("booking_pace=1&month=2026-07&visit_from=2026-07-01&visit_to=2026-07-01")
+  assert.equal(today.totals.reservation_count, 1)
+  assert.equal(today.booking_pace.total.mean, 1)
+  assert.deepEqual(today.items, [])
+  assert.match(today.notes.join("\n"), /部分集計/)
+})
+
+test("Journal booking pace: future-only months and days are not yet due, not zero results", async () => {
+  const { request, tables } = await reservationFactsAtMidnight()
+  for (const period of ["month=2026-08", "month=2026-07&visit_from=2026-07-02&visit_to=2026-07-03"]) {
+    const facts = await request(`booking_pace=1&include_items=1&${period}`)
+    assert.equal(facts.totals, null)
+    assert.equal(facts.booking_pace.total, null)
+    assert.equal(facts.booking_pace.status, "not_yet")
+    assert.deepEqual(facts.by_month, [])
+    assert.deepEqual(facts.items, [])
+    assert.match(facts.notes.join("\n"), /未到来/)
+  }
+  assert.deepEqual(tables, [])
+})
+
+test("Journal day lookup: upcoming appointments, scoped summary without customer items or notification reads", async () => {
+  const { request, notifications, visits } = await reservationFactsAtMidnight()
+  const q = "month=2026-07&visit_from=2026-07-15&visit_to=2026-07-15"
+  const counts = await request(q + "&include_items=0")
+  assert.equal(counts.totals.reservation_count, 1)
+  assert.deepEqual(counts.items, [])
+  assert.equal(counts.booking_pace, undefined)
+  assert.equal(counts.visit_range.from, "2026-07-15")
+  const list = await request(q + "&include_items=1")
+  assert.deepEqual(list.items, [])
+  assert.deepEqual(notifications, [])
+  await assert.rejects(request(q.replace("07-15", "06-15")), { status: 400 })
+})
+
+for (const query of [
+  "booking_pace=1",
+  "visit_from=2026-07-01&visit_to=2026-07-01",
+  "visit_from=2026-07-01",
+  "visit_to=2026-07-01",
+  "booking_pace=1&visit_from=2026-07-01&visit_to=2026-07-01&source=tabelog",
+]) {
+  test(`Journal rejects unsupported stores before any DB read: ${query}`, async () => {
+    const { request, tables } = await reservationFactsAtMidnight("other-store")
+    for (const items of ["", "&include_items=0", "&include_items=1"]) {
+      await assert.rejects(request(`month=2026-07&${query}${items}`), {
+        status: 400, message: "Unsupported store for reservation aggregates.",
+      })
+      assert.deepEqual(tables, [])
+    }
+  })
+}
+
+test("Journal keeps ordinary monthly and admin detail requests for other stores", async () => {
+  const { request, tables, visits } = await reservationFactsAtMidnight("other-store")
+  const monthly = await request("month=2026-08&include_items=0")
+  assert.ok(tables.includes("reservation_ai_cache_runs"))
+  assert.equal(monthly.totals.reservation_count, 1)
+  assert.deepEqual(monthly.items, [])
+  const admin = await request("month=2026-08&source=tabelog&include_hidden=1&include_items=1")
+  assert.equal(admin.store_key, "other-store")
+  assert.equal(admin.source_filter, "tabelog")
+  assert.equal(admin.items[0].visit_at, visits[4])
+})
+
+test("Journal ordinary facts still check the cache and include future reservations", async () => {
+  const { request, tables, visits } = await reservationFactsAtMidnight()
+  const facts = await request("month=2026-08&include_items=1")
+  assert.ok(tables.includes("reservation_ai_cache_runs"))
+  assert.equal(facts.cache.future_live, true)
+  assert.equal(facts.items[0].visit_at, visits[4])
+  assert.equal(facts.booking_pace, undefined)
+  assert.doesNotMatch(facts.notes.join("\n"), /部分集計|未到来/)
+})
+
 test("reservation chronology is store-scoped, cross-channel, and time-relative", () => {
   const annotations = annotateReservationChronology([
     {
@@ -208,9 +403,9 @@ test("reservation cache schema, cron time, and protected hybrid route are wired"
   assert.match(cron, /const bearer = extractBearerToken\(req\)/)
   assert.match(cron, /"Authorization": `Bearer \$\{bearer\}`/)
   assert.match(cron, /\/reservations\/ai-cache\/rebuild/)
-  assert.match(html, /function wantsReservationAiDetail\(query\)/)
-  assert.match(html, /params\.set\('include_items', includeItems \? '1' : '0'\)/)
-  assert.match(html, /通常分析では省略/)
+  assert.match(html, /params\.set\('include_items', '0'\)/)
+  assert.equal(html.includes('wantsReservationAiDetail('), false)
+  assert.match(html, /予約は集計のみ/)
 })
 
 test("reservation-based visitor structure is limited to the actual store and import start month", async () => {
@@ -236,7 +431,7 @@ test("reservation-based visitor structure is limited to the actual store and imp
   assert.match(enrich, /const coverage = getReservationImportCoverage\(requestedStoreKey\)/)
   assert.match(enrich, /if \(!coverage\) return null/)
   assert.match(enrich, /filter\(\(m\) => String\(m\?\.key \|\| ''\) >= coverage\.startMonth\)/)
-  assert.match(enrich, /buildReservationWalkInMonthlyFlow\(coveredMonthlyBreakdown, byMonth\)/)
+  assert.match(enrich, /buildReservationWalkInMonthlyFlow\(coveredMonthlyBreakdown,\s*byMonth\.filter\(m => months\.includes\(m\.year_month\)\)\)/)
   assert.match(html, /利用開始前を予約0件・飛び込み100%・予約減少として扱わない/)
   assert.match(admin, /function buildReservationImportCoveragePolicy\(storeKey: string\)/)
   assert.match(

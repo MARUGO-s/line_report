@@ -8949,6 +8949,65 @@ async function fetchReservationSearchState(
   }
 }
 
+// 新規通知の受信日は申込日の近似。作成日・再取込日・変更通知で補完しない。
+async function reservationBookingPace(
+  supabase: ReturnType<typeof createClient>,
+  items: Record<string, unknown>[],
+) {
+  const active = items.filter(row => !row._is_cancelled && !row.manual_hidden)
+  const keys = active.map(row => {
+    if (row.manual_edited_at || (row.source !== "tabelog" && row.source !== "ikyu")) return ""
+    const detail = parseReservationCalendarDetail(String(row.reservation_detail ?? ""))
+    if (detail?.v !== 1 || detail.source !== row.source || detail.eventType !== null) return ""
+    const id = String(row.gmail_message_id ?? "")
+    return /^[a-zA-Z0-9_-]{1,64}$/.test(id) ? id : ""
+  })
+  const ids = [...new Set(keys.filter(Boolean))]
+  const received = new Map<string, string>()
+  let unavailable = false
+  // Scope was resolved before this lookup. Never read subjects, senders or bodies.
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await supabase.from("gmail_reservation_alert_logs")
+        .select("gmail_message_id,gmail_internal_date").in("gmail_message_id", ids.slice(i, i + 100))
+      if (error || !Array.isArray(data)) throw new Error("notification lookup failed")
+      for (const log of data) received.set(String(log.gmail_message_id), String(log.gmail_internal_date ?? ""))
+    }
+  } catch {
+    unavailable = true
+    received.clear()
+  }
+  const byMonth = new Map<string, (number | null)[]>()
+  const days = active.map((row, i) => {
+    const at = received.get(keys[i]) || ""
+    const visit = String(row.visit_at ?? "")
+    const from = reservationJstDateKey(at)
+    const to = reservationJstDateKey(visit)
+    const lead = from && to && Date.parse(at) <= Date.parse(visit)
+      ? (Date.parse(to) - Date.parse(from)) / 86400000 : null
+    if (to) {
+      const month = to.slice(0, 7)
+      const group = byMonth.get(month) || []
+      group.push(lead)
+      byMonth.set(month, group)
+    }
+    return lead
+  })
+  function summarize(values: (number | null)[]) {
+    const sorted = values.filter((v): v is number => v !== null).sort((a, b) => a - b)
+    const n = sorted.length
+    const buckets = [0, 0, 0, 0, 0, 0, 0]
+    for (const d of sorted) buckets[d === 0 ? 0 : d === 1 ? 1 : d <= 3 ? 2 : d <= 7 ? 3 : d <= 14 ? 4 : d <= 30 ? 5 : 6]++
+    return {
+      known: n, unknown: values.length - n,
+      mean: n ? Math.round(sorted.reduce((sum, d) => sum + d, 0) * 10 / n) / 10 : null,
+      median: n ? (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2 : null,
+      buckets,
+    }
+  }
+  return { total: summarize(days), months: Object.fromEntries([...byMonth].map(([k, v]) => [k, summarize(v)])), unavailable }
+}
+
 /**
  * Journal Report AI チャット向け予約確定事実。
  * - 氏名は載せる / 電話はレスポンスに含めない
@@ -8958,7 +9017,7 @@ async function fetchReservationSearchState(
 async function fetchReservationAiFactsLive(
   supabase: ReturnType<typeof createClient>,
   url: URL,
-  options: { allStores?: boolean } = {},
+  options: { allStores?: boolean; bookingPace?: { asOfIso: string } } = {},
 ) {
   const storeScope = normalizeReservationStoreScope(
     url.searchParams.get("store_key") ?? url.searchParams.get("store"),
@@ -9059,12 +9118,13 @@ async function fetchReservationAiFactsLive(
         supabase,
         target.eventTable,
         target.selectColumns,
-        { fromIso: rangeStartIso, toIsoExclusive: rangeEndIso },
+        { fromIso: rangeStartIso, toIsoExclusive: rangeEndIso, throughIso: options.bookingPace?.asOfIso },
       ))
     }
     if (monthEvents.length === 0) continue
 
-    const summariesRes = await supabase
+    // 予約AIの回数は下のchronologyで確定。通知集計では全店の顧客サマリーを別途取得しない。
+    const summariesRes = options.bookingPace ? { data: [], error: null } : await supabase
       .from(target.summaryTable)
       .select("customer_name, customer_phone, visit_count, last_visit_at")
       .limit(5000)
@@ -9074,7 +9134,7 @@ async function fetchReservationAiFactsLive(
         message: `Failed to fetch ${target.source} reservation summaries: ${summariesRes.error.message}`,
       } satisfies AppError
     }
-    const summaryByCustomer = await buildReservationEffectiveSummaryLookup(
+    const summaryByCustomer = options.bookingPace ? null : await buildReservationEffectiveSummaryLookup(
       supabase,
       target.eventTable,
       monthEvents,
@@ -9098,6 +9158,7 @@ async function fetchReservationAiFactsLive(
         target.selectColumns,
         {
           toIsoExclusive: requestedDateToExclusive || buildJstMonthRange(months[months.length - 1]).endIso,
+          throughIso: options.bookingPace?.asOfIso,
         },
       )
       for (const record of historyRows) {
@@ -9243,7 +9304,10 @@ async function fetchReservationAiFactsLive(
   )
 
   const truncated = mapped.length > limit
+  const pace = options.bookingPace ? await reservationBookingPace(supabase, rawItems) : null
+  const summaryOnly = !internalUnbounded && url.searchParams.get("include_items") === "0"
   return {
+    ...(pace ? { booking_pace: pace } : {}),
     store_key: allStores ? null : storeScope,
     period: { month_from: months[0], month_to: months[months.length - 1] },
     source_filter: sourceFilter,
@@ -9260,8 +9324,8 @@ async function fetchReservationAiFactsLive(
       guest_unknown_count: guestUnknownCount,
     },
     by_month: byMonth,
-    items: internalUnbounded ? mapped : mapped.slice(0, limit),
-    truncated: internalUnbounded ? false : truncated,
+    items: summaryOnly ? [] : internalUnbounded ? mapped : mapped.slice(0, limit),
+    truncated: summaryOnly || internalUnbounded ? false : truncated,
     generated_at: new Date().toISOString(),
     notes: [
       "visit_count はチャネル別の予約ネット回数（POS来店回数ではない）",
@@ -9345,6 +9409,7 @@ async function fetchReservationEventRowsPaged(
   options: {
     fromIso?: string
     toIsoExclusive?: string
+    throughIso?: string
   } = {},
 ): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
@@ -9357,6 +9422,7 @@ async function fetchReservationEventRowsPaged(
       .range(offset, offset + RESERVATION_EVENT_PAGE_SIZE - 1)
     if (options.fromIso) query = query.gte("visit_at", options.fromIso)
     if (options.toIsoExclusive) query = query.lt("visit_at", options.toIsoExclusive)
+    if (options.throughIso) query = query.lte("visit_at", options.throughIso)
     const { data, error } = await query
     if (error) {
       throw {
@@ -9423,6 +9489,64 @@ async function fetchReservationAiFacts(
     1,
     RESERVATION_AI_FACTS_MAX_LIMIT,
   )
+  // 通常の日別照会は当日・未来も含む。過去の入り方を分析するときだけ通知を照合する。
+  const historical = url.searchParams.get("booking_pace") === "1"
+  const visitRange = url.searchParams.has("visit_from") || url.searchParams.has("visit_to")
+  if (historical || visitRange) {
+    if (storeKey !== "bistrocavacava") {
+      throw { status: 400, message: "Unsupported store for reservation aggregates." } satisfies AppError
+    }
+    if (months[0] < "2026-05" || months[months.length - 1] !== monthTo || monthFrom > monthTo) {
+      throw { status: 400, message: "Unsupported booking period." } satisfies AppError
+    }
+    const scoped = new URL(url.origin + url.pathname)
+    scoped.searchParams.set("store_key", storeKey)
+    scoped.searchParams.set("month_from", monthFrom)
+    scoped.searchParams.set("month_to", monthTo)
+    // Journalの日別・入り方集計から個別予約を返さない。
+    scoped.searchParams.set("include_items", "0")
+    scoped.searchParams.set("limit", String(RESERVATION_AI_FACTS_MAX_LIMIT))
+    const start = url.searchParams.get("visit_from")
+    const end = url.searchParams.get("visit_to")
+    if (start !== null || end !== null) {
+      const valid = (d: string | null): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+        Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d
+      if (!valid(start) || !valid(end) || start > end || !start.startsWith(monthFrom) || !end.startsWith(monthTo)) {
+        throw { status: 400, message: "Invalid visit dates." } satisfies AppError
+      }
+      scoped.searchParams.set("date_from", new Date(start + "T00:00:00+09:00").toISOString())
+      scoped.searchParams.set("date_to_exclusive", new Date(Date.parse(end + "T00:00:00+09:00") + 86400000).toISOString())
+    }
+    if (!historical) {
+      const facts = await fetchReservationAiFactsLive(supabase, scoped)
+      return { ...facts, visit_range: { from: start, to: end } }
+    }
+    // 日・月の終端は従来どおり排他的。来店予定日時の上限は履歴も含め同じサーバー時刻（その瞬間を含む）。
+    const now = new Date()
+    const asOfIso = now.toISOString()
+    const fromIso = scoped.searchParams.get("date_from") ?? buildJstMonthRange(monthFrom).startIso
+    const endExclusive = scoped.searchParams.get("date_to_exclusive") ?? buildJstMonthRange(monthTo).endIso
+    if (fromIso > asOfIso) {
+      return {
+        store_key: storeKey,
+        period: { month_from: monthFrom, month_to: monthTo },
+        source_filter: "all",
+        booking_pace: { status: "not_yet", total: null, months: {} },
+        totals: null, by_month: [], items: [], truncated: false,
+        generated_at: asOfIso,
+        notes: ["指定した来店予定期間は未到来です。予約0件の実績として扱わないでください。"],
+      }
+    }
+    const partial = endExclusive > asOfIso
+    const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString()
+    if (partial) scoped.searchParams.set("month_to", jst.slice(0, 7))
+    const facts = await fetchReservationAiFactsLive(supabase, scoped, { bookingPace: { asOfIso } })
+    if (partial) {
+      const cutoff = jst.slice(0, 19).replace("T", " ")
+      facts.notes.unshift(`来店予定日時が${cutoff}（JST）までの部分集計です。未来の予約は除外し、未到来の期間を0件として扱いません。`)
+    }
+    return facts
+  }
   // 日次キャッシュは全チャネル・非表示除外の標準形だけを保持する。
   // 管理用のチャネル指定/非表示確認は従来どおりDBを直接読み、API互換を維持する。
   if (
