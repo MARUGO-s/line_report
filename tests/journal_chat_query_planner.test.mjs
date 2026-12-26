@@ -288,6 +288,7 @@ for (const name of [
   'wantsSegmentBreakdown',
   'wantsDailyBreakdown',
   'resolveRelativeTimeRefs',
+  'resolveReservationMonthRange',
   'extractAllDayRefs',
   'ambiguousReservationScope',
   'extractDayScope',
@@ -1506,65 +1507,41 @@ test('Journal booking pace reaches sanitized AI evidence without requiring custo
   await env.enrichReservationFacts([{key:'2026-07'}], '売上');
   assert.doesNotMatch(calls[1], /booking_pace/);
   assert.equal(await env.enrichReservationFacts([{key:'2026-04'}], question), null);
-  assert.equal(await env.enrichReservationFacts([{key:'2026-07'}], question, {storeKey:'other'}), null);
+  assert.equal(await env.enrichReservationFacts([{key:'2026-07'}], question, false, {storeKey:'other'}), null);
   assert.equal(calls.length, 2);
 });
 
 // Run the real planner through to the reservation request, with no cloud access.
-function bookingSearch(reports = []) {
-  const calls = [];
-  const env = vm.createContext({
-    ...context, STORE_KEY: 'bistrocavacava', MTALK_EMBED: false, URLSearchParams, console,
-    JOURNAL_AI_PRIVACY: privacyContext.globalThis.JOURNAL_AI_PRIVACY,
-    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 8, 4, 12])); } },
-    getAdminToken: () => true, currentReport: null, savedReportsLoadError: null,
-    readSavedReports: async () => reports, hydrateReportsWithConcurrency: async rows => rows,
-    hydrateSavedReport: async report => report, SALES_CATEGORIES: context.PRIMARY_SALES_CATEGORIES,
-    enrichMonthlyMealCategorySplit: async () => {}, enrichMonthlyAnomalyItemFacts: async () => null,
-    enrichProductTimelineFacts: async () => null, enrichCourseLineupFacts: async () => null,
-    enrichJournalCohortComparisons: async () => null,
-    adminApiFetch: async url => {
-      const params = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
-      calls.push(params);
-      const keys = context.enumerateMonthKeysForRange(...params.month_from.split('-'), ...params.month_to.split('-'));
-      const counts = { known: 1, unknown: 1, mean: 5, median: 5, buckets: [0,0,0,1,0,0,0] };
-      const timing = params.booking_pace === '1';
-      const day = params.visit_from || `${params.month_from}-01`;
-      // admin-api returns visit_range only on ordinary daily requests, never on booking_pace.
-      const range = !timing && params.visit_from ? { visit_range: { from: day, to: params.visit_to } } : {};
-      if (timing && day > '2026-09-04') return { ...range, totals: null, items: [], by_month: [],
-        booking_pace: {status: 'not_yet', total: null, months: {}} };
-      return {
-        ...range,
-        items: params.include_items === '1' ? [{visit_at: `${day}T18:00:00+09:00`, party_size: 2,
-          source: 'tabelog', customer_name: '山田', plan_label: '照会用合成プラン'}] : [],
-        totals: { reservation_count: 2 * keys.length },
-        by_month: keys.map(year_month => ({ year_month, reservation_count: 2 })),
-        ...(timing ? { booking_pace: { total: { ...counts, known: keys.length, unknown: keys.length, buckets: [0,0,0,keys.length,0,0,0] },
-          months: Object.fromEntries(keys.map(key => [key, counts])) } } : {}),
-      };
-    },
-  });
-  vm.runInContext([
-    html.slice(html.indexOf('const RESERVATION_IMPORT_COVERAGE ='), html.indexOf('function formatReservationImportCoverageForAi')),
-    html.slice(html.indexOf('async function fetchReservationAiFacts('), html.indexOf('function classifyCohortSide(')),
-    ...['resolveRelativeTimeRefs', 'currentReportHasUsableSales', 'selectReportsForSavedMonthGroup',
-      'monthKeyLabel', 'reportSummaryCustomers', 'dominantChargeCategory', 'resolveChargeCategoryFromSales',
-      'mergeProductLists', 'buildUnifiedAiPeriods', 'wantsSalesForecast', 'formatMonthlyBreakdownLines',
-      'wantsTrend'].map(name => extractFunction(html, name)),
-    `async ${extractFunction(html, 'recoverMissingMonthlyReports')}`,
-    `async ${savedReportSearchSource}`,
-    `async ${extractFunction(html, 'generateLocalConsultantReply')}`,
-  ].join('\n'), env);
-  return { env, calls, search: q => env.searchSavedReportsByQuery(q, [], reports) };
-}
 
-function sanitizedBookingEvidence(env, facts) {
-  const { systemInstruction } = privacyContext.globalThis.JOURNAL_AI_PRIVACY.sanitizePayload({
-    systemInstruction: env.formatReservationFactsForAi(facts),
+for (const q of ['1か月分だけ、7月と8月のうちから予約一覧を見せて','1か月分だけ、7月と8月のうちから予約件数を教えて','１ヶ月分のみ、8月と7月の予約一覧をお願い']) {
+  test(`recheck scope: ${q}`, async () => {
+    const { env, calls } = bookingSearch();
+    let reads = 0;
+    env.readSavedReports = async () => { reads++; return []; };
+    const result = await env.searchSavedReportsByQuery(q);
+    assert.deepEqual([reads, calls.length], [0,0]);
+    assert.ok(result.reservationScopeQuestion);
   });
-  assert.doesNotMatch(systemInstruction, /山田/);
-  return systemInstruction;
+}
+for (const prefix of ['', '表示は']) for (const request of ['お願いしますね', 'お願いしますよ', 'お願いしますよね']) {
+  test(`recheck course: ${prefix}コース名限定で${request}`, async () => {
+    const { env, calls } = bookingSearch();
+    const q = `明日の予約一覧を見せて。ただし、${prefix}コース名限定で${request}。`;
+    assert.equal(env.reservationOutputPolicy(`明日の予約一覧からコース名限定で件数の集計を${request}。`).includeItems, false);
+    const result = await env.searchSavedReportsByQuery(q);
+    assert.equal(calls[0].include_items, '1');
+    assert.equal(env.reservationDisplayNames(result, q), '');
+    assert.match(env.formatReservationFactsForAi(result.reservationFacts), /照会用合成プラン/);
+    assert.equal(env.reservationOutputPolicy(q + '氏名は非表示。').showNames, false);
+  });
+}
+for (const unit of ['1か月分ずつ','一ヶ月ずつ','１カ月分ごとに']) {
+  test(`recheck distribution: ${unit}`, async () => {
+    const { env, calls } = bookingSearch();
+    await env.searchSavedReportsByQuery(`7月と8月の予約一覧を${unit}見せて`);
+    assert.deepEqual(calls.map(c => [c.month_from,c.include_items]), [['2026-07','1'],['2026-08','1']]);
+    assert.equal(env.reservationOutputPolicy(`7月と8月の予約一覧を${unit}集計して`).includeItems,false);
+  });
 }
 
 function julyBookingChat(withPos) {
@@ -1587,13 +1564,14 @@ function julyBookingChat(withPos) {
     requestNaturalIntentClarification: async () => { traffic.ai++; return {}; },
     AI_CLIENT: { request: async () => { traffic.ai++; return {}; } },
   });
-  vm.runInContext(`${extractFunction(html, 'resolveAiChatQuery')}\nasync ${extractFunction(html, 'sendAiChat')}`, env);
+  vm.runInContext(`${extractFunction(html, 'reservationMonthSelection')}\n${extractFunction(html, 'resolveAiChatQuery')}\nasync ${extractFunction(html, 'sendAiChat')}`, env);
   async function clarify(question) {
     input.value = question;
     await env.sendAiChat();
     assert.deepEqual([traffic.reads, calls.length, traffic.ai], [0, 0, 0], question);
     assert.equal(messages.at(-1).provider, 'local-query-planner');
     assert.match(messages.at(-1).text, /期間/);
+    assert.doesNotMatch(JSON.stringify(messages), /山田|照会用合成プラン|予約客A/);
     assert.equal(env.aiChatHistory.at(-1).content, messages.at(-1).text);
     assert.equal(input.disabled, false);
   }
@@ -1602,19 +1580,119 @@ function julyBookingChat(withPos) {
     return env.searchSavedReportsByQuery(question, env.aiChatHistory, null,
       { storeKey: env.STORE_KEY, reservationIntent: question });
   }
-  return { env, calls, clarify, search };
+  return { env, calls, clarify, search, messages, input };
 }
 
+// 仕様変更: プランナー単体の複数月明細は維持。送信入口では一月ずつ明示選択する。
+for (const note of ['で悩んでいますが、', 'で悩んでいます。両方ではなく片方の', 'を候補に社内で調整しています。']) {
+  for (const output of ['予約の一覧を見せて', '予約件数を教えて']) {
+    test(`input guard: ${note}${output}`, async () => {
+      const { env, clarify, messages, calls, search } = julyBookingChat(true);
+      env.aiChatHistory.push({ role: 'user', content: '2025年6月の予約一覧' });
+      await clarify(`7月と8月${note}${output}`);
+      const choices = [...messages.at(-1).clarificationChoices];
+      const metric = output.includes('一覧') ? '予約一覧' : '予約件数';
+      assert.deepEqual(choices, [7, 8].map(m => `2026年${m}月の${metric}を見せて`));
+      const result = await search(choices[1]);
+      assert.deepEqual(calls.map(c => [c.month_from, c.month_to, c.include_items]),
+        [['2026-08', '2026-08', metric === '予約一覧' ? '1' : '0']]);
+      assert.equal(!!env.reservationDisplayNames(result, choices[1]), metric === '予約一覧');
+    });
+  }
+}
+
+for (const [output, metric] of [['予約一覧を見せて。件数だけ', '予約件数'], ['予約のコース名だけを見せて', '予約のコース名だけ']]) {
+  test(`input guard: ${output}`, async () => {
+    const { env, clarify, messages, search } = julyBookingChat(false);
+    await clarify(`7月と8月の${output}`);
+    const choice = messages.at(-1).clarificationChoices[0];
+    assert.equal(choice, `2026年7月の${metric}を見せて`);
+    assert.equal(env.reservationDisplayNames(await search(choice), choice), '');
+  });
+}
+
+test('input guard: only reservation month buttons can exceed three', async () => {
+  const { env, clarify, messages } = julyBookingChat(false);
+  await clarify('7月から10月までの予約一覧を見せて');
+  const element = () => ({ children: [], appendChild(child) { this.children.push(child); } });
+  const container = element();
+  Object.assign(env, {
+    document: { createElement: element, getElementById: () => container },
+    simpleMarkdown: String, findLastAiChatQuestion: () => '', buildAiChatQuestionThread: () => '',
+    MTALK_EMBED: true, MTALK_GROUP_ID: ''
+  });
+  vm.runInContext(extractFunction(html, 'appendAiChatMessage'), env);
+  function buttons(meta) {
+    env.appendAiChatMessage('ai', '', meta);
+    return container.children.at(-1).children[0].children.map(b => b.textContent);
+  }
+  assert.deepEqual(buttons(messages.at(-1)), [7,8,9,10].map(m => `2026年${m}月の予約一覧を見せて`));
+  assert.deepEqual(buttons({ clarificationChoices: ['A','B','C','D'] }), ['A','B','C']);
+});
+
+test('input guard: explicit aggregates and continuous ranges only', async () => {
+  const { env, clarify, messages } = julyBookingChat(false);
+  for (const q of ['7月と8月の予約件数', '7月は予約の入り方、8月は予約件数', '7月から9月までの予約件数']) {
+    assert.equal(env.reservationMonthSelection(q, env.STORE_KEY), null, q);
+  }
+  await clarify('7月から9月までの予約一覧を見せて');
+  assert.deepEqual([...messages.at(-1).clarificationChoices], [7,8,9].map(m => `2026年${m}月の予約一覧を見せて`));
+});
+
+test('reservation rollover: use JST and preserve explicit years', async () => {
+  const { env, clarify, messages } = julyBookingChat(false);
+  env.Date = class extends Date { constructor(...args) { super(...(args.length ? args : ['2025-12-31T15:01:00Z'])); } };
+  for (const [range, y] of [['12月から2月', 2026], ['2024年12月から2月', 2024], ['2024年12月から2025年2月', 2024]]) {
+    await clarify(`${range}までの予約一覧を見せて`);
+    assert.deepEqual([...messages.at(-1).clarificationChoices],
+      [`${y}年12月`, `${y+1}年1月`, `${y+1}年2月`].map(m => `${m}の予約一覧を見せて`));
+  }
+});
+
+test('reservation rollover: aggregate uses chronological bounds', async () => {
+  const { search, calls } = julyBookingChat(false);
+  await search('12月から2月までの予約件数');
+  assert.deepEqual(calls.map(c => [c.month_from, c.month_to]), [['2026-12','2027-02']]);
+});
+
+for (const metric of ['予約一覧', '予約件数']) {
+  test(`reservation rollover: clarify reversed explicit years before ${metric}`, async () => {
+    const { clarify, messages } = julyBookingChat(false);
+    await clarify(`2026年12月から2026年2月までの${metric}を見せて`);
+    assert.match(messages.at(-1).text, /年/);
+    assert.ok(!messages.at(-1).clarificationChoices?.length);
+  });
+}
+
+test('input guard: month alone does not authorize names', async () => {
+  const { clarify, search, calls } = julyBookingChat(false);
+  await clarify('今月と来月の予約一覧を見せて');
+  await search('8月で');
+  assert.deepEqual(calls.map(c => [c.month_from, c.include_items]), [['2026-08', '0']]);
+});
+
 for (const pos of [false, true]) {
+  for (const months of ['7月と8月', '8月と7月']) {
+    for (const note of ['で少し迷っています。', 'で悩んでいます。', 'で今も決めかねています。', '、まだ絞り切れません。', 'でなかなか結論が出ません。']) {
+      for (const output of ['予約一覧を見せて', '予約件数を教えて']) {
+        const q = months + note + output;
+        test(`period clause: POS=${pos} ${q}`, () => julyBookingChat(pos).clarify(q));
+      }
+    }
+  }
   for (const q of ['2026年7月と8月のどちらにするかは未定。予約件数は？',
+    '7月と8月で迷っています。予約一覧を見せて',
+    '7月と8月で迷っています。予約件数を教えて',
+    '8月と7月でまだ迷い中です。予約一覧を見せて',
+    '7月と8月、対象月は未確定。予約件数は？',
     '8月と7月、どっちにするか決めていません。予約の入り方は？',
     '2026年か2027年のどちらかの予約件数を教えて', '2027年または2026年の予約件数は？',
     '予約の入り方を教えて', '予約件数は？']) {
     test(`July scope: POS=${pos} ${q}`, () => julyBookingChat(pos).clarify(q));
   }
   for (const metric of ['予約件数', '予約の入り方']) {
-    for (const [months, reply] of [['7月と8月', '8月で'], ['8月と7月', '2026年8月で']]) {
-      test(`July reply: POS=${pos} ${metric} ${reply}`, async () => {
+    for (const months of ['7月と8月', '8月と7月']) for (const reply of ['8月で', '2026年8月で']) {
+      test(`July reply: POS=${pos} ${months} ${metric} ${reply}`, async () => {
         const { env, clarify, search, calls } = julyBookingChat(pos);
         await clarify(`1か月分だけ、${months}のうちから${metric}を教えて`);
         const result = await search(reply);
@@ -1622,8 +1700,8 @@ for (const pos of [false, true]) {
         assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-08', month_to: '2026-08',
           include_items: '0', ...(timing ? { booking_pace: '1' } : {}) }]);
         assert.match(env.resolveAiChatQuery(reply, env.aiChatHistory), new RegExp(metric));
-        assert.equal(result.reservationFacts.totals.reservation_count, 2);
-        assert.equal(!!result.reservationFacts.bookingPace, timing);
+        if (timing) assert.equal(result.reservationFacts, pos ? null : undefined); // 未来の来店は日数未確定
+        else assert.equal(result.reservationFacts.totals.reservation_count, 2);
       });
     }
   }
@@ -1633,6 +1711,9 @@ for (const pos of [false, true]) {
     const history = env.aiChatHistory;
     assert.equal(env.resolveAiChatQuery('8月で', []), '8月で');
     assert.equal(env.resolveAiChatQuery('8月で', history, 'other'), '8月で');
+    env.MTALK_EMBED = true;
+    assert.equal(env.resolveAiChatQuery('8月で', history), '8月で');
+    env.MTALK_EMBED = false;
     assert.equal(env.resolveAiChatQuery('2026年8月の売上は？', history), '2026年8月の売上は?');
     const unrelated = await search('売上は？');
     assert.equal(unrelated?.reservationScopeQuestion, undefined);
@@ -1670,9 +1751,15 @@ for (const pos of [false, true]) {
         store_key: 'bistrocavacava', month_from: `2026-${month}`, month_to: `2026-${month}`,
         include_items: '0', ...(modes.includes(month) ? { booking_pace: '1' } : {}),
       })));
-      assert.equal(result.periods.length, 2);
-      for (const p of result.periods) {
+      const periods = result.multiPeriod ? result.periods : [result];
+      const futureTiming = modes.includes('08');
+      assert.equal(periods.length, !pos && futureTiming ? 1 : 2);
+      for (const p of periods) {
         assert.equal(!!p.reservationOnly, !pos);
+        if (futureTiming && p.label.includes('8月')) {
+          assert.equal(p.reservationFacts, null);
+          continue;
+        }
         assert.equal(p.reservationFacts.totals.reservation_count, 2);
         assert.equal(!!p.reservationFacts.bookingPace, modes.includes(p.reservationFacts.monthFrom.slice(-2)));
       }
@@ -1681,8 +1768,12 @@ for (const pos of [false, true]) {
   test(`July scope: POS=${pos} confirmed periods and history`, async () => {
     for (const [q, bounds] of [
       ['2026年7月と8月のどちらも予約件数を教えて', [['07','07'], ['08','08']]],
+      ['2026年7月と8月で迷っています。どちらも予約件数を教えて', [['07','07'], ['08','08']]],
+      ['2026年7月と8月の人数未定の予約件数は？', [['07','07'], ['08','08']]],
       ['2026年8月と7月はどちらの月も予約件数を教えて', [['08','08'], ['07','07']]],
       ['2026年7月から8月までの予約件数は？', [['07','08']]],
+      ['2026年7月から8月までの人数未定の予約件数は？', [['07','08']]],
+      ['2026年7月と8月、どちらにするか未定なので両方の予約件数を教えて', [['07','07'], ['08','08']]],
     ]) {
       const { calls, search } = julyBookingChat(pos);
       await search(q);
@@ -1697,45 +1788,455 @@ for (const pos of [false, true]) {
   });
 }
 
-// Journal AI is aggregate-only, irrespective of the words used to ask for a list.
-for (const withPos of [false,true]) {
-  for (const q of ['明日の予約者名とコース名を見せて','明日の予約一覧を見せて。ただし、コース名限定でお願いしますね。',
-      '明日の予約一覧を見せて。ただし、表示はコース名限定でお願いしますね。','明日の予約は何組？',
-      '2026年7月の予約一覧を名前付きで見せて','7月と8月の予約一覧を1か月分ずつ見せて',
-      '今月の予約の入り方は？','今月と先月の予約から来店までの平均日数を比較して']) {
-    test(`aggregate only: POS=${withPos} ${q}`, async () => {
-      const {env,calls,search} = bookingSearch(withPos ? [{ period:'2026-09-01〜2026-09-30',totalSales:12000,
-        sales:[{date:'2026-09-05',total:12000,customers:2,items:[]}] }] : []);
-      const fetch = env.adminApiFetch;
-      const row = {customer_name:'合成氏名',plan_label:'合成限定プラン',visit_at:'2026-09-05T18:00:00+09:00'};
-      env.adminApiFetch = async url => ({...await fetch(url), items:[row]});
-      const result = await search(q);
-      const periods = result.multiPeriod ? result.periods : [result];
-      assert.equal(calls.length, /と8月|と先月/.test(q) ? 2 : 1);
-      assert.ok(calls.every(p=>p.include_items==='0'));
-      if (/入り方|平均日数/.test(q)) assert.ok(calls.every(p=>p.booking_pace==='1'));
-      for (const {reservationFacts:f} of periods) {
-        assert.equal(f.totals.reservation_count,2);
-        assert.doesNotMatch(JSON.stringify(f), /合成氏名|合成限定プラン/);
-        const evidence = env.formatReservationFactsForAi({...f,items:[row],itemsIncluded:true});
-        assert.match(evidence,/集計: 予約 2組/);
-        assert.doesNotMatch(evidence,/合成氏名|合成限定プラン|予約客A/);
-      }
-    });
-  }
+function bookingSearch(reports = []) {
+  const calls = [];
+  const env = vm.createContext({
+    ...context, STORE_KEY: 'bistrocavacava', MTALK_EMBED: false, URLSearchParams, console,
+    JOURNAL_AI_PRIVACY: privacyContext.globalThis.JOURNAL_AI_PRIVACY,
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 8, 4, 12])); } },
+    getAdminToken: () => true, currentReport: null, savedReportsLoadError: null,
+    readSavedReports: async () => reports, hydrateReportsWithConcurrency: async rows => rows,
+    hydrateSavedReport: async report => report, SALES_CATEGORIES: context.PRIMARY_SALES_CATEGORIES,
+    enrichMonthlyMealCategorySplit: async () => {}, enrichMonthlyAnomalyItemFacts: async () => null,
+    enrichProductTimelineFacts: async () => null, enrichCourseLineupFacts: async () => null,
+    enrichJournalCohortComparisons: async () => null,
+    adminApiFetch: async url => {
+      const params = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+      calls.push(params);
+      const keys = context.enumerateMonthKeysForRange(...params.month_from.split('-'), ...params.month_to.split('-'));
+      const counts = { known: 1, unknown: 1, mean: 5, median: 5, buckets: [0,0,0,1,0,0,0] };
+      const timing = params.booking_pace === '1';
+      const day = params.visit_from || `${params.month_from}-01`;
+      // admin-api returns visit_range only on ordinary daily requests, never on booking_pace.
+      const range = !timing && params.visit_from ? { visit_range: { from: day, to: params.visit_to } } : {};
+      if (timing && day > env.reservationJstDateKeyForClient(new env.Date().toISOString())) return { ...range, totals: null, items: [], by_month: [],
+        booking_pace: {status: 'not_yet', total: null, months: {}} };
+      return {
+        ...range,
+        items: params.include_items === '1' ? [{visit_at: `${day}T18:00:00+09:00`, party_size: 2,
+          source: 'tabelog', customer_name: '山田', plan_label: '照会用合成プラン'}] : [],
+        totals: { reservation_count: 2 * keys.length },
+        by_month: keys.map(year_month => ({ year_month, reservation_count: 2 })),
+        ...(timing ? { booking_pace: { total: { ...counts, known: keys.length, unknown: keys.length, buckets: [0,0,0,keys.length,0,0,0] },
+          months: Object.fromEntries(keys.map(key => [key, counts])) } } : {}),
+      };
+    },
+  });
+  vm.runInContext([
+    html.slice(html.indexOf('const RESERVATION_IMPORT_COVERAGE ='), html.indexOf('function formatReservationImportCoverageForAi')),
+    html.slice(html.indexOf('async function fetchReservationAiFacts('), html.indexOf('function classifyCohortSide(')),
+    ...['resolveRelativeTimeRefs', 'resolveReservationMonthRange', 'currentReportHasUsableSales', 'selectReportsForSavedMonthGroup',
+      'monthKeyLabel', 'reportSummaryCustomers', 'dominantChargeCategory', 'resolveChargeCategoryFromSales',
+      'mergeProductLists', 'buildUnifiedAiPeriods', 'wantsSalesForecast', 'formatMonthlyBreakdownLines',
+      'wantsTrend'].map(name => extractFunction(html, name)),
+    `async ${extractFunction(html, 'recoverMissingMonthlyReports')}`,
+    `async ${savedReportSearchSource}`,
+    `async ${extractFunction(html, 'generateLocalConsultantReply')}`,
+  ].join('\n'), env);
+  return { env, calls, search: q => env.searchSavedReportsByQuery(q, [], reports) };
 }
 
-test('aggregate only: no local key, no embedded reads', async () => {
-  assert.equal(html.includes('reservation-local-names'), false);
-  assert.equal(html.includes('reservationDisplayNames('), false);
-  const {env,calls} = bookingSearch();
+test('reservation names: display only, with one alias per row even for unusual names', async () => {
+  const { env, search } = bookingSearch();
+  env.JOURNAL_AI_PRIVACY = privacyContext.globalThis.JOURNAL_AI_PRIVACY;
+  const result = await search('明日の予約一覧を名前付きで見せて');
+  const facts = result.reservationFacts;
+  const original = facts.items[0];
+  facts.items = ['林', '合成 / テスト', '合成　太郎様', '<b>仮名</b>'].map(customer_name => ({ ...original, customer_name }));
+  const evidence = env.formatReservationFactsForAi(facts);
+  assert.doesNotMatch(evidence, /林|合成　太郎|合成 \/ テスト|<b>/);
+  assert.match(evidence, /予約客D/);
+  const list = env.reservationDisplayNames(result, '明日の予約一覧');
+  assert.match(list, /18:00.*予約客A.*林/);
+  assert.match(list, /予約客D.*<b>仮名<\/b>/);
+  assert.equal(env.reservationDisplayNames(result, '明日の予約の件数だけ'), '');
+  assert.equal(env.reservationDisplayNames(result, '明日の予約一覧。氏名は削除して'), '');
   env.MTALK_EMBED = true;
-  await assert.rejects(env.fetchReservationAiFacts('2026-07','2026-07'),/M-talk/);
-  assert.equal(calls.length,0);
+  assert.equal(env.reservationDisplayNames(result, '明日の予約一覧'), '');
 });
 
+function sanitizedBookingEvidence(env, facts) {
+  const { systemInstruction } = privacyContext.globalThis.JOURNAL_AI_PRIVACY.sanitizePayload({
+    systemInstruction: env.formatReservationFactsForAi(facts),
+  });
+  assert.doesNotMatch(systemInstruction, /山田/);
+  return systemInstruction;
+}
+
+for (const [question, detail, showNames = detail] of [
+  ['明日の予約のコース名を一覧にして', true, false],
+  ['明日の予約のコースの名前をリストにして', true, false],
+  ['明日の予約のプラン名を一覧にまとめてください', true, false],
+  ['明日の予約のコース名を一覧にしてから人数を集計して', false],
+  ['明日の予約のコースの名前をリストにする方法を教えて', false],
+  ['明日の予約のコース名別の件数を一覧にして', false],
+  ['明日の予約の予約者の名前をリストにして', true],
+  ['明日の予約一覧をお願いします。氏名欄：空欄', false],
+  ['明日の予約一覧を見せて。氏名の欄は空にして', false],
+  ['明日の予約一覧を見せて。氏名欄には「●」と表示して', false],
+  ['明日の予約一覧を見せて。名前の部分は黒塗りで', false],
+  ['明日の予約一覧を見せて。氏名の欄にも別の表記で', false],
+  ['明日の予約一覧を見せて。お名前の列については独自形式で', false],
+  ['明日の予約一覧を見せて。予約者名のところだけ「済」にして', false],
+  ['明日の予約一覧を見せて。氏名欄は表示方法を変えて', false],
+  ['明日の予約一覧を見せて。氏名の欄は一覧とは別の形式で', false],
+  ['明日の予約一覧を見せて。名前の部分を件数に置き換えて', false],
+  ['明日の予約一覧を見せて。名前は？', true],
+  ['明日の予約者名を教えていただけませんか？', true],
+  ['名前の欄に限っては特殊な形式で。明日の予約一覧を見せて', false],
+  ['明日の予約一覧を見せて。氏名の欄にはそのまま表示して', true],
+  ['明日の予約一覧を見せて。名前の部分も通常通り載せてください', true],
+  ['明日の予約一覧を見せて。コース名の欄は空にして', true],
+  ['明日の予約一覧を見せて。名前だけ記号にして', false],
+  ['明日の予約一覧を見せて。氏名を表示せずに', false],
+  ['明日の予約のコースの名前だけ教えて', true, false],
+  ['明日の予約のコース名を一覧で見せて', true, false],
+  ['明日の予約のプラン名を一覧でお願いします', true, false],
+  ['明日の予約一覧を見せて。氏名は空欄にしてください', false],
+  ['明日の予約一覧を見せて。名前は記号でお願いします', false],
+  ['明日の予約一覧を見せて。お名前は番号で', false],
+  ['明日の予約一覧を見せて。氏名欄はブランクで', false],
+  ['明日の予約一覧を見せて。名前は出力せずに', false],
+  ['明日の予約一覧を見せて。名前はアルファベットで', false],
+  ['明日の予約一覧を見せて。名前は●●で', false],
+  ['明日の予約一覧を見せて。名前はそのまま表示して', true],
+  ['明日の予約のコースの名前を教えて', true, false],
+  ['明日の予約のコース名を教えてください', true, false],
+  ['明日の予約のプラン名を教えて', true, false],
+  ['明日の予約のプランの名前を教えて', true, false],
+  ['明日の予約者の名前を教えて', true],
+  ['明日の予約一覧をお願いできますか？', true],
+  ['明日の予約一覧をお願いしてもいいですか？', true],
+  ['明日の予約一覧をお願いできますかね？', true],
+  ['明日の予約明細をお願いしてもよろしいでしょうか？', true],
+  ['明日の予約一覧の作り方をお願いできますかね？', false],
+  ['明日の予約件数を一覧でお願いしてもいいですか？', false],
+  ['明日の予約一覧をお願いしてもいいですか？氏名は不要です', false],
+  ['明日の予約一覧をお願いできませんか？', true],
+  ['明日の予約一覧をお願いできますでしょうか？', true],
+  ['明日の予約一覧の作り方をお願いできますか？', false],
+  ['明日の予約件数を一覧でお願いできますか？', false],
+  ['明日の予約を一覧にして。氏名は削除してください', false],
+  ['明日の予約一覧を名前付きで見せて', true],
+  ['明日の予約の件数だけでなく、予約一覧も見せて', true],
+  ['明日の予約の件数だけじゃなく、一覧もお願い', true],
+  ['明日の予約の組数のみならず、予約者名も教えて', true],
+  ['明日の予約を名前入りで一覧にして', true],
+  ['明日の予約一覧を見せて。実名は不要です', false],
+  ['明日の予約一覧を見せて。名前は仮名でお願いします', false],
+  ['本名を除いて。明日の予約一覧を見せて', false],
+  ['明日の予約一覧を名前付きで見せて。本名は出さないで', false],
+  ['仮名化してください。明日の予約明細を表示して', false],
+  ['明日の予約一覧を見せて（匿名化）', false],
+  ['明日の予約一覧を見せて。氏名はイニシャルで', false],
+  ['明日の予約一覧を見せて。実名の代わりに記号で', false],
+  ['明日の予約一覧を見せて。実名は使わないで', false],
+  ['明日の予約一覧を見せて。本名を明かさずに', false],
+  ['明日の予約一覧を見せて。名前は外してください', false],
+  ['明日の予約一覧を見せて。氏名は記載禁止', false],
+  ['氏名欄を外し、明日の予約一覧を表示して', false],
+  ['明日の予約を一覧にして（予約者名の表示は禁止）', false],
+  ['明日の予約一覧を名前付きで見せて。ただし名前は外すこと', false],
+  ['明日のキャンセル分を外して予約一覧を見せて', true],
+  ['明日の予約一覧、名前は非公開で', false],
+  ['明日の予約一覧を見せて。氏名はマスキングして', false],
+  ['明日の予約一覧を見せて。氏名は消してください', false],
+  ['明日の予約一覧を見せて。氏名は記載しないで', false],
+  ['明日の予約一覧を見せて（個人情報を除く）', false],
+  ['明日の予約を一覧にして。個人情報は抜いてください', false],
+  ['顧客情報はマスキングして。明日の予約明細を表示して', false],
+  ['明日の予約一覧を見せて（個人情報に配慮）', false],
+  ['明日の予約者名も表示して。顧客情報は保護して', false],
+  ['明日の予約一覧を見せて（名前を除く）', false],
+  ['予約者名を抜く。明日の予約一覧を見せて', false],
+  ['明日の予約を一覧にして。明細は抜いてください', false],
+  ['氏名は除き、明日の予約一覧をお願い', false],
+  ['明日の予約一覧を見せて。名前の開示はしないで', false],
+  ['（明細なし）明日の予約一覧を見せて', false],
+  ['明日の予約一覧を見せて。名前を除いて', false],
+  ['明日の予約明細をお願い。氏名は載せないで', false],
+  ['明日の予約者名を教えて', true],
+  ['明日の予約一覧を見せてもらえますか？', true],
+  ['明日の予約者名を教えてもらえますか？', true],
+  ['明日の予約一覧を時間順に表示していただけますか？', true],
+  ['明日の予約のリストを作ってもらえませんか？', true],
+  ['明日の予約を一覧にして頂けないでしょうか？', true],
+  ['明日の予約一覧を作成していただけますでしょうか', true],
+  ['明日の予約一覧を名前付きで作っていただけますか？', true],
+  ['明日の予約一覧と件数を見せてもらえますか？', true],
+  ['明日の予約明細を出してくれますか？', true],
+  ['明日の予約のプランを教えていただけますか？', true, false],
+  ['明日の予約一覧を見せてもらえますか？実名は不要です', false],
+  ['明日の予約件数を一覧で見せてもらえますか？', false],
+  ['明日の予約一覧を作成する方法を教えてもらえますか？', false],
+  ['明日の予約一覧を作ってもらってから集計していただけますか？', false],
+  ['明日の予約者名も表示する方法を教えてもらえますか？', false],
+  ['明日の予約者名も含めて一覧を作ってから集計して', false],
+  ['明日の予約一覧を表示してから件数を教えてもらえますか？', false],
+  ['明日の予約明細を表示して', true],
+  ['明日のキャンセルを除く予約明細を見せて', true],
+  ['明日の予約一覧を見せて。顧客情報は入れないで', false],
+  ['明日の予約一覧を見せて。個人情報を含めないでください', false],
+  ['明日の予約は名前を入れずに一覧で見せて', false],
+  ['明日の予約の氏名は載せず、予約一覧をお願い', false],
+  ['明日の予約明細を表示して。顧客名は含めません', false],
+  ['明細は入れないで。明日の予約一覧を見せて', false],
+  ['明日の予約一覧は全部でいくつ？', false],
+  ['明日の予約一覧は何件？誰の予約かは答えないで', false],
+  ['明日の予約一覧は合計でいくつありますか', false],
+  ['明日の予約、誰の分かは言わずに件数を教えて', false],
+  ['明日の予約一覧をもとに合計人数を教えて', false],
+  ['明日の予約一覧や予約明細を使って人数を集計して', false],
+  ['明日の予約者名一覧と予約一覧から何組か教えて', false],
+  ['明日の予約一覧と予約リストを作ってから件数を教えて', false],
+  ['明日の名前付き予約一覧と予約明細をもとに人数を計算して', false],
+  ['明日の予約一覧を名前付きで作成する方法を教えて', false],
+  ['明日の名前付き予約一覧を表示して', true],
+  ['明日の予約一覧と件数を見せて', true],
+  ['明日の予約の件数だけでなく、予約一覧も', true],
+  ['明日の予約一覧と組数と人数を表示して', true],
+  ['明日の予約者一覧で何人が新規？', false],
+  ['明日の予約一覧を出さず、件数を教えて', false],
+  ['明日の予約の時間別件数を一覧で表示して', false],
+  ['明日の予約件数を、一覧で見せて', false],
+  ['明日の予約件数を一覧で見せて', false],
+  ['明日の予約件数を、時間順に一覧で見せて', false],
+  ['明日の予約の組数と人数を、一覧で表示して', false],
+  ['明日の予約数を時間帯ごとに一覧で見せて', false],
+  ['明日の予約件数を時間帯ごとに、一覧で見せて', false],
+  ['明日の予約件数を、時間帯ごとにまとめて一覧で見せて', false],
+  ['明日の時間帯別予約件数順に一覧で見せて', false],
+  ['明日の予約件数を、わかりやすく一覧にして', false],
+  ['明日の予約件数を、時間順の一覧にしてください', false],
+  ['明日の予約一覧から、件数を一覧で見せて', false],
+  ['明日の予約件数と予約を時間順に一覧で見せて', true],
+  ['明日の予約件数を教えて、予約を時間順に一覧で見せて', true],
+  ['明日の予約件数と、時間順に一覧も見せて', true],
+  ['明日の予約件数と、予約を時間順に一覧で見せて', true],
+  ['明日の予約件数と、時間順の予約一覧もお願い', true],
+  ['明日の予約は何件？時間順に一覧も見せて', true],
+  ['明日の予約件数と、来店時間順に予約明細を表示して', true],
+  ['明日の予約は誰ですか？', true],
+  ['明日の予約一覧を作って', true],
+  ['明日の予約を一覧にまとめてください', true],
+  ['明日の予約のリストを作成してください', true],
+  ['明日の予約一覧を時間順に作ってほしい', true],
+  ['明日の予約を来店時間順にリストにまとめて', true],
+  ['明日の予約の件数だけでなく、予約一覧も作成して', true],
+  ['明日の予約一覧を作って。氏名の掲載は禁止', false],
+  ['明日の予約一覧を作ってから件数を教えて', false],
+  ['明日の予約一覧を作成する方法を教えて', false],
+  ['明日の予約一覧を表示する方法を教えて', false],
+  ['明日の予約一覧を表示してからキャンセル率を教えて', false],
+  ['明日の予約のプラン別の傾向を教えて', false],
+  ['明日の予約のプランを教えて', true, false],
+  ['明日の予約の時間別件数を一覧にまとめてください', false],
+  ['明日の予約のキャンセル率の一覧を作って', false],
+  ['明日の予約を一覧にして', true],
+  ['明日の予約を一覧にしてください', true],
+  ['明日の予約を時間順にリストにしてほしい', true],
+  ['明日の予約は誰が来ますか？', true],
+  ['明日の予約、だれが来るの？', true],
+  ['明日の予約は何件？誰の予約か教えて', true],
+  ['明日の予約はだれの予約ですか？', true],
+  ['明日の予約は何件？誰が来るかも教えてください', true],
+  ['明日の予約は誰が来ますか？個人情報は入れずに', false],
+  ['明日の予約は何件？誰の予約かは教えないで', false],
+  ['明日の予約を一覧にしてください。名前は載せないで', false],
+  ['明日の予約件数を、一覧にしてください', false],
+  ['明日の予約を一覧にしてから件数だけ教えて', false],
+  ['明日の予約は誰が来るかではなく何件か教えて', false],
+  ['明日の予約は何件ですか？', false],
+]) {
+  test(`reservation output intent: ${question}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const result = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-09', month_to: '2026-09',
+      visit_from: '2026-09-05', visit_to: '2026-09-05', include_items: detail ? '1' : '0' }]);
+    const evidence = sanitizedBookingEvidence(env, result.reservationFacts);
+    assert.equal(evidence.includes('/ 予約客A /'), detail);
+    assert.match(evidence, /予約 2組/);
+    assert.doesNotMatch(evidence, /推定対象/);
+    assert.equal(evidence.includes('照会用合成プラン'), detail);
+    if (showNames) assert.match(env.reservationDisplayNames(result, question), /予約客A：山田/);
+    else {
+      assert.equal(env.reservationDisplayNames(result, question), '');
+      // 明細のある結果を誤って渡しても、除外・集計の質問には対応表を出さない。
+      assert.equal(env.reservationDisplayNames({ reservationFacts: { itemsIncluded: true,
+        items: [{ customer_name: '山田', visit_at: '2026-09-05T18:00:00+09:00' }] } }, question), '');
+    }
+  });
+}
+
+for (const [question, detail, names = detail] of [
+  ...['客名', 'お客様名', 'ご予約者のお名前', 'お客様のお名前', 'お客さんの名前', 'お客さま名', 'ゲスト名', '予約名義'].flatMap(field => [
+    [`明日の予約一覧を見せて。${field}は不要です`, false],
+    [`明日の予約一覧を見せて。${field}は出さないで`, false],
+    [`明日の予約一覧を見せて。${field}の欄は別の印で`, false],
+    [`明日の予約の${field}とコース名を一覧にして`, true],
+  ]),
+  ['ご予約者のお名前は省いて、明日の予約一覧を見せて', false],
+  ...['予約者名とコース名', 'コース名と予約者名', '氏名、コース名、人数', '人名と予約番号',
+    '氏名と来店時刻とプラン', 'プランおよび来店時刻および氏名'].flatMap(fields => [
+    [`明日の予約の${fields}だけを教えて`, true],
+    [`明日の予約一覧を見せて。表示は${fields}に限ってください`, true],
+  ]),
+  ['明日の予約一覧を見せて。人名は不要です', false],
+  ...['だけ、', 'のみ、', 'に限り、', 'に限定し、', 'に絞り、', 'だけを、', 'に限って、'].flatMap(limit => [
+    [`明日の予約者名とコース名${limit}教えてください`, true],
+    [`明日のコース名と予約者名${limit}教えてください`, true],
+    [`明日の予約一覧を見せて。ただし、件数${limit}表示してください`, false],
+    [`明日の予約一覧を見せて。ただし、コース名${limit}表示してください`, true, false],
+  ]),
+  ['明日の予約一覧を見せて。ただし、件数に限り表示してください', false],
+  ['明日の予約一覧を見せて。ただし、コース名に限り表示してください', true, false],
+  ['明日の予約一覧を見せて。ただし、表示する項目は受付区分に限ります', false],
+  ['明日の予約一覧を見せて。ただし、件数しか表示しないで', false],
+  ['明日の予約一覧を見せて。ただし、コース名と人数に絞って表示してください', true, false],
+  ['明日の予約一覧を見せて。ただし、件数のみにしてください', false],
+  ['明日の予約一覧を見せて。件数だけ、でなく予約者名も教えて', true],
+  ['明日の予約一覧を見せて。人名の欄は別の印で', false],
+  ['明日の予約一覧を見せて。お名前は不要です', false],
+  ['明日の予約一覧を見せて。表示はコース名に限ってください', true, false],
+  ['明日の予約一覧を見せて。件数に限定してください', false],
+  ['明日の予約一覧を見せて。表示はコース名と人数に限定してください', true, false],
+  ['明日の予約一覧を見せて。表示は予約時間に絞ってください', true, false],
+  ['明日の予約一覧を見せて。表示は整理符号に限ってください', false],
+  ['明日の予約一覧を見せて。未指定欄は除外してください', false],
+  ['明日の予約一覧を見せて。未指定欄に限定してください', false],
+  ['明日の予約一覧を見せて。表示項目はコース名と予約時間に限ります', true, false],
+  ['明日の予約一覧を見せて。表示はコース名のみに限定してください', true, false],
+  ['明日の予約一覧を見せて。件数に限定せず、一覧もお願いします', true],
+  ['明日の予約一覧からコース名だけで何件ありますか', false],
+  ['明日の予約一覧からコース名だけで分類して', false],
+  ['明日の予約のコース名だけを抽出する方法を教えて', false],
+  ['明日の予約一覧を見せて。キャンセル分は除外してください', true],
+  ['明日の予約一覧を見せて。件数に限らずコース名も教えて', true],
+  ['明日の予約一覧からコース名に限定して件数を計算して', false],
+  ['明日の予約一覧を見せて。コース名だけ表示してください', true, false],
+  ['明日の予約一覧を見せて。コース名のみ表示してください', true, false],
+  ['明日の予約一覧を見せて、プランだけでいいです', true, false],
+  ['明日の予約一覧は、コースの名前だけを一覧にして', true, false],
+  ['明日の予約一覧（プラン名のみ）をお願いします', true, false],
+  ['明日の予約一覧は「コース名」だけにしてください', true, false],
+  ['明日の予約一覧を見せて。表示は「プラン名」のみで', true, false],
+  ['明日の予約一覧からコース名だけを使って件数を計算して', false],
+  ['コース名だけで、明日の予約一覧を見せて', true, false],
+  ['明日の予約一覧を見せて。コース名だけでなく予約者名も教えて', true],
+  ['明日の予約一覧を見せて。コース名のみで。客名は不要です', false],
+  ['明日の予約一覧からプラン別の件数だけ計算して', false],
+  ['明日の予約者名とコース名を一覧にして', true],
+  ['明日のコース名と予約者名を一覧にして', true],
+  ['明日の予約者名も教えて、予約のコース名を一覧にして', true],
+  ['明日の予約者名とコース名を一覧で見せて', true],
+  ['明日の予約者名とコース名をリストにしてください', true],
+  ['明日の予約者名と予約のコース名を一覧にして', true],
+  ['明日の予約者名、コース名、人数を一覧にして', true],
+  ['明日の予約者名も教えてください、予約のプランも教えてください', true],
+  ['明日の予約者名とコース名を一覧にして。氏名欄は空にして', false],
+  ['明日の予約者名とコース名を一覧にしてから人数を集計して', false],
+  ['明日の予約一覧。何件ありますか？', false],
+  ['明日の予約一覧。合計人数を教えて', false],
+  ['明日の予約一覧。見せてください', true],
+  ['明日の予約一覧。コース名だけ教えて', true, false],
+  ['明日の予約一覧をお願いしてもよいですか？', true],
+  ['明日の予約件数を一覧でお願いしてもよいですか？', false],
+  ['明日の予約のコース名を一覧にして。予約者名も教えて', true],
+  ['明日の予約者名も教えて。予約のコース名を一覧にして', true],
+  ['明日の予約のコース名を一覧にして。プラン名も教えて', true, false],
+  ['明日の予約のコース名を一覧にして。予約者名も教えて。氏名は不要', false],
+  ['明日の予約一覧を見せて。氏名と人数の欄は空にして', false],
+  ['明日の予約一覧を見せて。氏名欄と予約番号欄には「●」と表示して', false],
+  ['明日の予約一覧を見せて。氏名と予約番号は黒塗りで', false],
+  ['明日の予約一覧を見せて。氏名と人数と予約番号は別形式で', false],
+  ['明日の予約一覧を見せて。氏名と人数の欄は…', false],
+  ['明日の予約一覧を見せて。氏名と人数の欄は', false],
+  ['明日の予約の氏名と人数の欄はそのまま表示して', true],
+  ['明日の予約の氏名欄と予約番号欄も通常通り載せて', true],
+  ['明日の予約一覧を見せて。氏名と人数の欄はそのまま表示して', true],
+  ['明日の予約一覧を見せて。氏名欄と予約番号欄も通常通り載せて', true],
+  ['明日の予約の氏名と予約番号を教えて', true],
+]) for (const withPos of [false, true]) test(`combined output: POS=${withPos} ${question}`, async () => {
+  const { env, search, calls } = bookingSearch(withPos ? [{ period:'2026-09-01〜2026-09-30', totalSales:12000,
+    sales: [{ date:'2026-09-05', total:12000, customers:2, items:[] }] }] : []);
+  const result = await search(question);
+  if (withPos) assert.equal(result.totalSales, 12000);
+  assert.deepEqual(calls.map(c => [c.visit_from, c.visit_to, c.include_items, c.booking_pace]),
+    [['2026-09-05', '2026-09-05', detail ? '1' : '0', undefined]]);
+  assert.deepEqual([result.reservationFacts.itemsIncluded, result.reservationFacts.showNames], [detail, names]);
+  const evidence = sanitizedBookingEvidence(env, result.reservationFacts);
+  assert.match(evidence, /予約 2組/);
+  assert.equal(evidence.includes('照会用合成プラン'), detail);
+  if (names) assert.match(env.reservationDisplayNames(result, question), /予約客A：山田/);
+  else assert.equal(env.reservationDisplayNames(result, question), '');
+});
+
+for (const question of ['売上の詳細を教えて', '商品の名前を教えて', '売上の明細を表示して', '一覧を見せて']) {
+  test(`sales-only enrichment stays aggregate: ${question}`, async () => {
+    const { env, calls } = bookingSearch();
+    const facts = await env.enrichReservationFacts([{key:'2026-07'}], question);
+    assert.equal(calls[0].include_items, '0');
+    assert.equal(facts.items.length, 0);
+    assert.equal(env.reservationDisplayNames({ reservationFacts: facts }, question), '');
+  });
+}
+
+test('reservation output intent: unrequested rows cannot reach the AI even on an overfull response', async () => {
+  for (const question of ['明日の予約は何組？', '2026年7月の予約は何件？']) {
+    const {env,search} = bookingSearch();
+    const fetch = env.adminApiFetch;
+    env.adminApiFetch = async url => ({...await fetch(url), items:[{visit_at:'2026-09-05T17:00:00+09:00',plan_label:'不要な合成明細'}]});
+    const {reservationFacts} = await search(question);
+    assert.equal(reservationFacts.items.length, 0);
+    assert.doesNotMatch(env.formatReservationFactsForAi(reservationFacts), /不要な合成明細/);
+  }
+});
+
+for (const [question, detail] of [
+  ['2026年7月の予約のキャンセル率を一覧で見せて', false],
+  ['2026年7月の予約の新規客とリピート客の比率を一覧で見せて', false],
+  ['2026年7月の予約の媒体ごとの構成比を、リストにしてください', false],
+  ['2026年7月の予約のプラン別の内訳を一覧で表示して', false],
+  ['2026年7月の予約の傾向を一覧にして', false],
+  ['2026年7月の予約一覧をもとにキャンセル率を一覧で見せて', false],
+  ['2026年7月の予約のキャンセル率と、予約一覧も見せて', true],
+  ['2026年7月の予約の比率だけでなく、予約者名も教えて', true],
+]) {
+  test(`booking table subject: ${question}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const result = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+      include_items: detail ? '1' : '0', booking_pace: '1' }]);
+    const evidence = sanitizedBookingEvidence(env, result.reservationFacts);
+    assert.match(evidence, /予約 2組/);
+    assert.equal(evidence.includes('照会用合成プラン'), detail);
+    assert.equal(env.reservationDisplayNames(result, question).includes('予約客A：山田'), detail);
+  });
+}
+
+for (const [question, detail] of [
+  ['2026年7月の予約一覧と8月の予約一覧からキャンセル率を計算して', false],
+  ['2026年7月の予約一覧と8月の予約明細をもとに平均人数を教えて', false],
+  ['2026年7月の予約一覧と8月の予約一覧を見せて', true],
+]) {
+  test(`booking coordinated lists: ${question}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    const result = await search(question);
+    assert.deepEqual(calls, ['2026-07', '2026-08'].map(month => ({ store_key: 'bistrocavacava',
+      month_from: month, month_to: month, include_items: detail ? '1' : '0', booking_pace: '1' })));
+    assert.equal(result.periods.length, 2);
+    for (const period of result.periods) {
+      const evidence = sanitizedBookingEvidence(env, period.reservationFacts);
+      assert.match(evidence, /予約 2組/);
+      assert.equal(evidence.includes('照会用合成プラン'), detail);
+    }
+    const names = env.reservationDisplayNames(result, question);
+    if (detail) assert.equal(names.match(/予約客A：山田/g)?.length, 2);
+    else assert.equal(names, '');
+  });
+}
+
 for (const question of [
-  '1か月分だけ、7月と8月のうちから予約件数を教えて', '1か月分だけ、7月と8月のうちから予約一覧を見せて',
   '2026年7月の予約一覧か8月の予約一覧を見せて',
   '2026年7月の予約は全部でいくつ、3日の予約一覧も見せて',
   '2026年7月全体の予約件数と3日の予約件数を教えて',
@@ -1784,6 +2285,283 @@ for (const question of [
   const result = await env.searchSavedReportsByQuery(question);
   assert.deepEqual([!!result?.reservationScopeQuestion, reads, calls.length], [true, 0, 0]);
 });
+
+for (const question of [
+  '2026年7月と8月の予約のうち片方の予約一覧を見せて',
+  '2026年7月か8月の予約一覧を見せて',
+  '7月または8月の予約一覧を見せて',
+  '先々月と先月のどちらかの予約明細を表示して',
+  '2026年7月の予約件数と7月3日の予約一覧を見せて',
+  '2026年7月3日の予約件数と7月の予約一覧を見せて',
+  '2026年7月分は件数、7月3日〜5日の予約一覧を見せて',
+]) test(`early scope guard: ${question}`, async () => {
+  const { env, calls } = bookingSearch();
+  let reads = 0;
+  env.readSavedReports = async () => { reads++; return []; };
+  const result = await env.searchSavedReportsByQuery(question);
+  assert.ok(result?.reservationScopeQuestion);
+  assert.equal(reads, 0);
+  assert.deepEqual(calls, []);
+});
+
+for (const [question, from, to] of [
+  ['2026年7月3日から7月5日までの予約一覧を見せて', '2026-07-03', '2026-07-05'],
+  ['2026年7月31日〜8月2日の予約一覧を見せて', '2026-07-31', '2026-08-02'],
+  ['2026年7月の予約、3日〜5日の一覧を見せて', '2026-07-03', '2026-07-05'],
+  ['2026年7月の3日の予約一覧を見せて', '2026-07-03', '2026-07-03'],
+]) test(`valid day list range: ${question}`, async () => {
+  const { env, calls, search } = bookingSearch();
+  const result = await search(question);
+  assert.deepEqual(calls.map(p => [p.visit_from, p.visit_to, p.include_items]), [[from, to, '1']]);
+  assert.match(env.reservationDisplayNames(result, question), /予約客A：山田/);
+});
+
+for (const question of ['今日の予約件数と明日の予約一覧を見せて', '2026年7月の予約件数と8月3日の予約一覧を見せて', '2026年7月の予約件数と8月〜9月の予約一覧を見せて']) {
+  test(`scope guard: ${question}`, async () => {
+    const { calls,search } = bookingSearch();
+    const result = await search(question);
+    assert.equal(calls.length,0);
+    assert.ok(result?.reservationScopeQuestion);
+  });
+}
+for (const [question, flags] of [
+  ['2026年5月〜6月の予約件数と2026年7月〜8月の予約一覧を見せて', '01'],
+  ['2026年5月〜6月の予約一覧と2026年7月〜8月の予約件数を見せて', '10'],
+]) test(`range outputs: ${question}`, async () => {
+  const { calls,search,env } = bookingSearch();
+  const result = await search(question);
+  assert.deepEqual(calls.map(c=>[c.month_from,c.month_to,c.include_items]), [['2026-05','2026-06',flags[0]],['2026-07','2026-08',flags[1]]]);
+  const names=env.reservationDisplayNames(result,question);
+  assert.equal(names.includes('2026-05-01'),flags[0]==='1');
+  assert.equal(names.includes('2026-07-01'),flags[1]==='1');
+});
+
+for (const [question, rows, names = rows] of [
+  ['7月と8月で少し迷っています。両方の予約一覧を見せて', '11'],
+  ['7月と8月で人数はまだ未定です。予約一覧を見せて', '11'],
+  ['7月の予約一覧と8月の予約一覧。どちらもコース名を教えて', '11', '00'],
+  ['7月の予約件数と8月の予約一覧をそれぞれ見せて', '01'],
+  ['7月の予約一覧と8月の予約件数をそれぞれ見せて', '10'],
+  ['7月の予約のコース名と8月の予約一覧を両方見せて', '11', '01'],
+  ['7月の予約一覧と8月の予約一覧。どちらもコース名を教えて。人名は不要です', '00'],
+  ['7月の予約一覧と8月の予約一覧。どちらもコース名を教えて。件数だけでいいです', '00'],
+  ['7月の予約一覧と8月の予約一覧、どちらもコース名を教えて', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧。それぞれのコース名を表示してください', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧。コース名を教えて', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧。どちらも予約者名とコース名だけを教えて', '11'],
+  ['7月は予約一覧を見せて。8月は予約一覧を見せて。どちらの月も件数だけでなく予約一覧も見せて', '11'],
+  ['7月は予約一覧を見せて。8月は予約一覧を見せて。どちらの月も件数を教えて', '11'],
+  ['7月は予約一覧を見せて。8月は予約一覧を見せて。表示はコース名に限ってください', '11', '10'],
+  ['7月の予約一覧と8月の予約一覧。どちらも何件？予約のプランだけ教えて', '01', '00'],
+  ['7月の予約一覧と8月の予約一覧。どちらもコース名だけ、教えてください', '11', '00'],
+  ...['両方', '各月', '両期間', 'いずれの月も', 'どちらの月も', 'どちらの月についても', 'どちらの月に関しても', 'どちらの月でも', 'いずれの月においても', '双方とも', '二つの月とも', '両月については', 'いずれの期間についても、'].flatMap(scope => [
+    [`7月は予約一覧を見せて。8月は予約一覧を見せて。${scope}件数だけでいいです`, '00'],
+    [`7月は予約一覧を見せて。8月は予約一覧を見せて。${scope}コース名だけでお願いします`, '11', '00'],
+    [`7月は予約一覧を見せて。8月は予約一覧を見せて。${scope}表示はコース名に限定して`, '11', '00'],
+  ]),
+  ['7月の予約一覧と8月の予約一覧。どちらもコース名だけ教えて', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧を見せて。どちらも件数だけでいいです', '00'],
+  ['7月の予約一覧と8月の予約一覧を見せて。どちらもコース名のみ表示してください', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧、プランだけ教えて', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧は、どちらもコース名だけにしてください', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧からプラン名だけを使って件数を集計して', '00'],
+  ['7月の予約一覧と8月の予約一覧。表示するのは「コース名」のみ', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧を見せて。出すのは「件数」だけでいいです', '00'],
+  ['コース名のみで、7月と8月の予約一覧を見せて', '11', '00'],
+  ['7月と8月の予約一覧はプラン名だけでお願いします', '11', '00'],
+  ['7月の予約一覧と8月の予約一覧と9月の予約一覧。それぞれのプランのみ', '111', '000'],
+  ['7月は予約一覧を見せて。8月はコース名のみ表示して', '11', '10'],
+  ['7月はプラン名だけ、8月は予約一覧を見せて', '11', '01'],
+  ['7月は予約一覧を見せて。8月は予約一覧を見せて。両月とも件数のみで', '00'],
+  ['7月の予約一覧と8月の予約一覧を見せて。どちらも件数だけでなく予約一覧も', '11'],
+  ['7月と8月の予約一覧を見せて。お客さま名は出さないで', '00'],
+  ['7月と8月の予約一覧。どちらもプランだけ。予約名義の欄は削除して', '00'],
+  ...['それぞれ何件ありますか？', 'どちらも件数だけ知りたい', '件数だけでいいです',
+      'それぞれ何件か教えて', '各月何組ですか？', '両方の合計人数を出して', '何件ずつ入っていますか？',
+      'それぞれのキャンセル率を計算してください', '月別に比べて', '何名ですか？', '必要なのは件数です',
+      'それぞれの人数の合計は？', '件数を一覧で教えて'].map(suffix => [`2026年7月の予約一覧と8月の予約一覧。${suffix}`, '00']),
+  ['2026年7月の予約一覧と8月の予約一覧。両方とも見せて', '11'],
+  ['2026年7月の予約一覧と8月の予約一覧。両方とも件数を一覧で教えて', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧。件数だけでなく予約一覧も見せて', '11'],
+  ['2026年7月の予約一覧と8月の予約一覧。件数だけでなく人数も教えて', '00'],
+  ['2026年7月の予約者名、8月はコース名を教えて', '11','10'],
+  ['2026年7月の予約者名と8月の予約者名。何人ずつですか？', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧と9月の予約一覧。各月何件ありますか？', '000'],
+  ['2026年7月分は予約一覧、8月分は件数だけ知りたい', '10'],
+  ['2026年7月分は件数だけ知りたい、8月分は予約一覧', '01'],
+  ['2026年7月分は予約一覧、8月分は件数だけ教えて', '10'],
+  ['2026年7月の予約一覧と8月の予約一覧。件数だけ教えて', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧。それぞれ何件？', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧。各月の件数だけ教えて', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧。それぞれの件数だけ教えて', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧。それぞれ何件？予約のプランも教えて', '01', '00'],
+  ['2026年7月の予約一覧と8月の予約明細。各月の人数だけ知りたい', '00'],
+  ['2026年7月の予約一覧を見せて。8月の予約一覧。件数だけ教えて', '10'],
+  ['2026年7月の予約一覧と8月の予約一覧を見せて。それぞれ何件？', '11'],
+  ['2026年7月は予約一覧をお願いできますか、8月は予約一覧を見せて', '11'],
+  ['2026年7月の予約の詳細を教えて。8月の予約の内容を教えて', '11', '00'],
+  ['2026年7月の予約は件数だけ、8月分は一覧でお願いします', '01'],
+  ['2026年7月分は一覧、8月分は予約件数だけ教えて', '10'],
+  ['2026年7月分は予約件数のみ、8月分の一覧を見せて', '01'],
+  ['2026年7月の予約一覧と8月の予約一覧を用いてキャンセル率を計算して', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧を合わせて合計人数を教えて', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧、それぞれ何件？', '00'],
+  ['2026年7月の予約一覧と8月の予約明細を突き合わせて', '00'],
+  ['2026年7月の予約一覧も、8月の予約一覧も合わせて何件？', '00'],
+  ['2026年7月の予約一覧を名前付きで、8月の予約一覧と合わせて何組？', '00'],
+  ['2026年7月の予約者と8月の予約者を合わせて何名？', '00'],
+  ['2026年7月の予約一覧を見せて、8月の予約一覧を使って件数を教えて', '10'],
+  ['2026年7月の予約一覧と8月の予約一覧を集計して。予約のプランも見せて', '01', '00'],
+  ['2026年7月の予約一覧と8月の予約一覧を使って人数を集計して。予約明細も見せて', '01'],
+  ['2026年7月の予約一覧と8月の予約リストと9月の予約一覧で傾向を分析して', '000'],
+  ['2026年7月の予約一覧と8月の予約一覧を両方見せて', '11'],
+  ['2026年7月と8月の予約一覧を見せて。氏名の欄には別の印を', '00'],
+  ['2026年7月の予約のコースの名前を一覧にして。8月の予約一覧を見せて', '11', '01'],
+  ['2026年7月の予約一覧と8月の予約一覧をそれぞれ表示して', '11'],
+  ['2026年7月の予約一覧を見せて。8月の予約一覧は何件？', '10'],
+  ['7月は件数、8月は予約一覧を見せて','01'],
+  ['2026年7月の予約一覧と8月の予約一覧の件数を比較して','00'],
+  ['2026年7月の予約一覧と8月の予約一覧を使って客数を集計して','00'],
+  ['2026年7月の予約は何組？8月の予約一覧をお願いできますか？','01'],
+  ['2026年7月の予約件数と8月の予約一覧を見せて', '01'],
+  ['2026年7月の予約一覧と8月の予約件数を見せて', '10'],
+  ['2026年7月は予約一覧、8月は件数だけでお願いします', '10'],
+  ['2026年7月は件数だけ、8月は予約一覧をお願いします', '01'],
+  ['2026年7月は予約件数、8月は一覧をお願いできますか？', '01'],
+  ['2026年7月の予約者名と8月の予約のコース名を教えて', '11', '10'],
+  ['2026年7月の予約プランと8月の予約一覧を見せて', '11', '01'],
+  ['2026年7月と8月の予約一覧を見せて', '11'],
+  ['2026年7月の予約一覧と8月の予約一覧をもとに件数を比較して', '00'],
+  ['2026年7月の予約件数と8月の予約一覧を見せて。氏名は空欄', '00'],
+  ['2026年7月の予約一覧と8月の予約件数と9月の予約一覧を教えて', '101'],
+  ['先々月の予約一覧と先月の予約件数を教えて', '10'],
+]) {
+  for (const withPos of [false,true]) test(`period outputs: POS=${withPos} ${question}`, async () => {
+    const { env, search, calls } = bookingSearch(withPos ? [{period:'2026-07-01〜2026-07-31',totalSales:12000}] : []);
+    const result = await search(question);
+    const months = ['2026-07','2026-08','2026-09'].slice(0,rows.length);
+    assert.deepEqual(calls.map(c=>[c.month_from,c.month_to,c.include_items]),months.map((key,i)=>[key,key,rows[i]]));
+    const display = env.reservationDisplayNames(result, question);
+    if (!names.includes('1')) assert.equal(display, '');
+    assert.equal(result.periods.length,months.length);
+    for (const [i,month] of months.entries()) {
+      const facts = result.periods[i].reservationFacts;
+      assert.deepEqual([facts.itemsIncluded, facts.showNames], [rows[i] === '1', names[i] === '1']);
+      assert.equal(facts.items.length, Number(rows[i]));
+      const evidence = sanitizedBookingEvidence(env, facts);
+      assert.match(evidence, /予約 2組/);
+      assert.equal(evidence.includes('照会用合成プラン'),rows[i]==='1');
+      assert.equal(display.includes(month+'-01 18:00'),names[i]==='1');
+    }
+  });
+}
+
+for (const [question, months, rows, pace, names = rows] of [
+  ['8月の予約一覧と7月の予約一覧。どちらもコース名を教えて', ['08','07'], '11', '11', '00'],
+  ['8月の予約一覧と7月の予約一覧。どちらもコース名だけ教えて', ['08','07'], '11', '11', '00'],
+  ['8月は予約一覧を見せて。7月は予約一覧を見せて。どちらの月もコース名だけでお願いします', ['08','07'], '11', '11', '00'],
+  ['8月は予約一覧を見せて。7月は予約一覧を見せて。どちらの月も件数だけでいいです', ['08','07'], '00', '11'],
+  ['8月は予約一覧を見せて。7月は予約一覧を見せて。どちらの月も件数だけでなく予約一覧も見せて', ['08','07'], '11', '11'],
+  ['8月は予約一覧を見せて。7月はコース名だけ教えて', ['08','07'], '11', '11', '10'],
+  ['9月の予約一覧と7月の予約一覧を見せて。どちらの月も予約してから来店まで平均何日かも教えて', ['09','07'], '11', '11'],
+  ...['予約から来店までの平均日数を計算して', '予約から来店まで何日？', '予約から来店まで平均何日ですか',
+    '予約を入れてから来店までの平均日数を計算して', '予約を入れた日から来店日まで平均何日？',
+    '予約を取ってから来店するまでの日数を教えて', '予約が入ってからご来店までの平均日数を比較して',
+    '予約してから来店までの日数を教えて', '予約してから来店まで平均何日かかる？'].flatMap(metric => [
+    [`9月の予約一覧と7月の予約一覧から、それぞれ${metric}`, ['09','07'], '00', '11'],
+    [`7月の予約一覧と9月の予約一覧から、それぞれ${metric}`, ['07','09'], '00', '11'],
+  ]),
+  ['9月の予約一覧と7月の予約一覧から予約してから来店までの平均日数を計算して', ['09','07'], '00', '11'],
+  ['9月の予約一覧を見せて。7月は予約から来店まで平均何日？', ['09','07'], '10', '01'],
+  ['9月は予約から来店まで平均何日？10月の予約一覧を見せて', ['09','10'], '01', '10'],
+  ['9月の予約一覧と7月の予約一覧から、それぞれ平均人数を計算して', ['09','07'], '00', '01'],
+  ['2026年9月の予約一覧と7月の予約一覧から、それぞれの平均リードタイムを計算して', ['09','07'], '00', '11'],
+  ['9月の予約一覧と7月の予約明細をもとに平均リードタイムを計算して', ['09','07'], '00', '11'],
+  ['9月の予約一覧と7月の予約一覧。各月の平均リードタイムを教えて', ['09','07'], '00', '11'],
+  ['9月の予約一覧と7月の予約一覧を見せて。それぞれの平均リードタイムも教えて', ['09','07'], '11', '11'],
+  ['10月の予約一覧と9月の平均リードタイムを教えて', ['10','09'], '10', '01'],
+  ['9月の予約のリードタイムと10月の予約一覧を見せて', ['09','10'], '01', '10'],
+  ['2026年7月の予約のリードタイムを教えて。10月の予約一覧を見せて', ['07','10'], '01', '10'],
+  ['2026年10月の予約一覧を見せて。7月の予約のリードタイムを教えて', ['10','07'], '10', '01'],
+  ['2026年9月の予約のリードタイムを教えて。10月の予約一覧を見せて', ['09','10'], '01', '10'],
+  ['2026年9月の予約一覧を見せて。7月の予約のリードタイムを教えて', ['09','07'], '10', '01'],
+  ['2026年7月と9月の予約のリードタイムを教えて', ['07','09'], '00', '11'],
+  ['2026年9月と7月の予約のリードタイムを教えて', ['09','07'], '00', '11'],
+  ['2026年9月の予約の入り方を教えて。10月の予約件数を教えて。氏名は不要', ['09','10'], '00', '10'],
+]) for (const withPos of [false, true]) test(`period timing: POS=${withPos} ${question}`, async () => {
+  const reports = months.map(m => ({ period:`2026-${m}-01〜2026-${m}-28`, totalSales:12000 }));
+  const { calls, env, search } = bookingSearch(withPos ? reports : []);
+  const result = await search(question);
+  assert.deepEqual(calls.map(c => [c.month_from, c.month_to, c.include_items, c.booking_pace]),
+    months.map((m,i) => [`2026-${m}`, `2026-${m}`, rows[i], pace[i] === '1' ? '1' : undefined]));
+  assert.equal(result.periods.length, months.length);
+  const display = env.reservationDisplayNames(result, question);
+  for (const [i,m] of months.entries()) {
+    const period = result.periods[i];
+    if (withPos) assert.equal(period.totalSales, 12000);
+    const evidence = sanitizedBookingEvidence(env, period.reservationFacts);
+    assert.match(evidence, /予約 2組/);
+    assert.equal(evidence.includes('推定対象'), pace[i] === '1');
+    assert.equal(evidence.includes('照会用合成プラン'), rows[i] === '1');
+    assert.equal(display.includes(`2026-${m}-01 18:00`), names[i] === '1');
+    assert.equal(period.reservationFacts.showNames, names[i] === '1');
+  }
+});
+
+test('booking aggregates do not request customer items, unlike explicit reservation details', async () => {
+  const { calls, search } = bookingSearch();
+  const aggregates = ['新規予約の平均リードタイムは？', 'リピート予約は何組？', '新規客とリピート客の予約の入り方は？',
+    '新規顧客の予約の中央値は？', '新規予約者数は？'];
+  const details = ['予約者', '予約の一覧', '新規予約の内容', '予約明細', '予約は誰？', '新規予約を一覧で見せて', 'リピート予約の明細と組数は？'];
+  for (const [questions, include] of [[aggregates, '0'], [details, '1']]) {
+    for (const question of questions) {
+      await search(`2026年7月の${question}`);
+      assert.equal(calls.pop()?.include_items, include, question);
+    }
+  }
+});
+
+for (const [question, items, pace] of [
+  ['今月の予約一覧から平均リードタイムを教えて', '0', '1'],
+  ['明日の予約一覧は何件？', '0'],
+  ['明日の予約一覧、何件？', '0'],
+  ['明日の予約者名一覧から件数を教えて', '0'],
+  ['明日の予約の件数と予約一覧を時間順に見せて', '1'],
+  ['明日の予約を時間順に一覧で見せて', '1'],
+  ['明日の予約一覧と件数を教えて', '1'],
+  ['明日の予約の件数と予約者一覧を見せて', '1'],
+  ['明日の予約の件数を一覧で見せて', '0'],
+]) {
+  test(`booking list role: ${question}`, async () => {
+    const { calls, search } = bookingSearch();
+    await search(question);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].include_items, items);
+    assert.equal(calls[0].booking_pace, pace);
+  });
+}
+
+for (const [question, items] of [
+  ['予約者の平均リードタイムは？', '0'], ['予約者は何組？', '0'],
+  ['予約者の明細と組数は？', '1'], ['予約者一覧と平均リードタイムは？', '1'],
+  ['予約者の名前と組数は？', '1'], ['予約者の内容と組数は？', '1'],
+  ['予約の平均リードタイムは？ 名前は出力しないで', '0'],
+  ['予約者の氏名を出力せずに平均リードタイムを教えて', '0'],
+  ['予約者名は略、組数は？', '0'], ['予約一覧は非表示で平均を教えて', '0'],
+  ['予約の平均は？ 名前は書かなくていい', '0'], ['予約の件数は？名前は結構です', '0'],
+  ['予約の件数は？ 名前も教えて', '1'], ['予約の平均と予約者一覧を見せて', '1'],
+  ['予約の平均リードタイムと明細は？', '1'], ['予約の件数と内容を教えて', '1'],
+  ['予約の平均リードタイムを月別一覧で', '0'], ['予約の件数は？誰かは出力しないで', '0'],
+  ['予約者の名前は出力不要。平均を教えて', '0'], ['予約の件数は？名前も表示しないで', '0'],
+  ['予約の平均と予約者名を表示', '1'], ['予約者の名前も含めて件数を教えて', '1'],
+]) {
+  test(`booking customer scope: ${question}`, async () => {
+    const { calls, search } = bookingSearch();
+    await search(`2026年7月の${question}`);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-07', month_to: '2026-07',
+      include_items: items, booking_pace: '1' }]);
+  });
+}
 
 for (const question of [
   '2026年7月の予約は来店の4〜7日前が何組？',
@@ -1928,6 +2706,30 @@ for (const phrase of ['前日予約は何組？','当日に入ったのは何組
   });
 }
 
+for (const [first,last] of [['2','3'],['4','7'],['8','14'],['15','30']]) {
+  for (const [query,detail] of [
+    [`来月の予約、${first}日〜${last}日の一覧を見せて`,true],
+    [`来月の予約で${first}〜${last}日は何件？`,false],
+    [`来月の予約のうち${first}日から${last}日までの件数は？`,false],
+    [`2026年10月の予約、${first}日～${last}日の予約明細`,true],
+    [`今月の予約、${first}〜${last}日の一覧を見せて`,true],
+  ]) {
+    test(`calendar not a booking band: ${query}`, async () => {
+      const { calls, search, env } = bookingSearch();
+      const { reservationFacts } = await search(query);
+      const month = query.startsWith('今月') ? '2026-09' : '2026-10';
+      const from = `${month}-${first.padStart(2,'0')}`, to = `${month}-${last.padStart(2,'0')}`;
+      assert.deepEqual(calls,[{store_key:'bistrocavacava',month_from:month,month_to:month,
+        visit_from:from, visit_to:to, include_items:detail?'1':'0'}]);
+      assert.deepEqual(reservationFacts.visitRange, { from, to });
+      const evidence = sanitizedBookingEvidence(env, reservationFacts);
+      assert.match(evidence, /予約 2組/);
+      assert.doesNotMatch(evidence, /推定対象/);
+      assert.equal(evidence.includes('照会用合成プラン'),detail);
+    });
+  }
+}
+
 test('booking calendar ranges preserve both visit dates across a month boundary', async () => {
   const { calls, search } = bookingSearch();
   await search('7日前から今日までの予約の入り方は？');
@@ -1984,6 +2786,139 @@ test('reservation summaries: no detail despite negated name or list requests', a
     '予約者名はいらないので件数を教えて', '予約者一覧は要りません、何組ですか？', '予約の内容はなしで予約者の平均を教えて']) {
     await search('2026年7月の' + q);
     assert.equal(calls.pop()?.include_items, '0', q);
+  }
+});
+
+for (const [period, day] of [['1日〜7日', '01'], ['1日から7日', '01'], ['4日〜7日', '04'], ['4〜7日', '04'], ['4から7日', '04']]) {
+  for (const [request, include] of [['予約一覧', '1'], ['予約は何件？', '0']]) {
+    const question = `来月の${period}の${request}`;
+    test(`future visit span: ${question}`, async () => {
+      const { env, calls, search } = bookingSearch();
+      env.adminApiFetch = async url => {
+        const p = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+        calls.push(p);
+        if (p.booking_pace) return { booking_pace: { status: 'not_yet' }, items: [] };
+        return { totals: { reservation_count: 1 }, visit_range: { from: p.visit_from, to: p.visit_to },
+          items: p.include_items === '1' ? [{ visit_at: '2026-10-05T12:00:00+09:00' }] : [] };
+      };
+      const result = await search(question);
+      assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: '2026-10', month_to: '2026-10',
+        visit_from: `2026-10-${day}`, visit_to: '2026-10-07', include_items: include }]);
+      assert.equal(result.reservationFacts.totals.reservation_count, 1);
+      assert.equal(result.reservationFacts.items.length, Number(include));
+    });
+  }
+}
+
+for (const [now, question, from, to, items] of [
+  ['2026-09-03T15:05Z', '明日から7日以内の予約一覧を見せて', '2026-09-05', '2026-09-11', '1'],
+  ['2026-07-24T15:05Z', '明日から7日以内の予約一覧を見せて', '2026-07-26', '2026-08-01', '1'],
+  ['2026-12-24T15:05Z', '明日から7日間の予約一覧を作って', '2026-12-26', '2027-01-01', '1'],
+  ['2026-12-31T15:05Z', '今日から７日以内の予約は何件？', '2027-01-01', '2027-01-07', '0'],
+  ['2026-07-30T15:05Z', '今日から7日間の予約を一覧にまとめてください', '2026-07-31', '2026-08-06', '1'],
+  ['2026-09-04T14:59Z', '明日から 3 日以内の予約一覧、氏名は記載禁止', '2026-09-05', '2026-09-07', '0'],
+  ['2026-09-04T14:59Z', '今日から1日間の予約一覧', '2026-09-04', '2026-09-04', '1'],
+]) {
+  test(`relative visit window: ${now} ${question}`, async () => {
+    const { calls, search, env } = bookingSearch();
+    env.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+    };
+    const result = await search(question);
+    assert.deepEqual(calls, [{ store_key: 'bistrocavacava', month_from: from.slice(0, 7), month_to: to.slice(0, 7),
+      visit_from: from, visit_to: to, include_items: items }]);
+    const day = iso => iso.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1年$2月$3日');
+    assert.equal(result.label, `${from === to ? day(from) : `${day(from)}〜${day(to)}`}の予約データ`);
+    const evidence = sanitizedBookingEvidence(env, result.reservationFacts);
+    assert.ok(evidence.includes(`対象期間: ${from}〜${to}（日本時間）`));
+    assert.doesNotMatch(evidence, /推定対象/);
+    assert.equal(evidence.includes('照会用合成プラン'), items === '1');
+    assert.equal(env.reservationDisplayNames(result, question).includes('予約客A：山田'), items === '1');
+  });
+}
+
+test('relative visit window: only lead-time thresholds request booking pace', async () => {
+  const { calls, search, env } = bookingSearch();
+  const monthly = await search('今月の予約でリードタイム7日以内は何組？');
+  assert.match(sanitizedBookingEvidence(env, monthly.reservationFacts), /推定対象/);
+  const question = '今日から7日以内の予約でリードタイムが7日以内は何件？';
+  await search(question);
+  assert.deepEqual(calls, [
+    { store_key: 'bistrocavacava', month_from: '2026-09', month_to: '2026-09', include_items: '0', booking_pace: '1' },
+    { store_key: 'bistrocavacava', month_from: '2026-09', month_to: '2026-09', include_items: '0', booking_pace: '1',
+      visit_from: '2026-09-04', visit_to: '2026-09-10' },
+  ]);
+  assert.equal(env.classifyReservationTimeRefs(question).bands.length, 1);
+});
+
+test('next-month calendar ranges stay ordinary and visit dates are displayed in Japan time', async () => {
+  const {env, search} = bookingSearch();
+  let params;
+  env.adminApiFetch = async url => {
+    params = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+    return {totals:{reservation_count:1},visit_range:{from:params.visit_from,to:params.visit_to},
+      items:[{visit_at:'2026-09-30T15:30:00Z',source:'ikyu',party_size:2}]};
+  };
+  const result = await search('2026年10月1日〜7日の予約一覧');
+  assert.equal(params.booking_pace, undefined);
+  assert.equal(params.include_items, '1');
+  assert.match(env.formatReservationFactsForAi(result.reservationFacts), /2026-10-01 00:30/);
+});
+
+for (const [question, from, to, include_items = '0'] of [
+  ['昨日の予約一覧を見せて', '2026-09-03', '2026-09-03', '1'],
+  ['2026年6月29日の予約一覧を見せて', '2026-06-29', '2026-06-29', '1'],
+  ['2026年6月29日から7月2日の予約明細を表示して', '2026-06-29', '2026-07-02', '1'],
+  ['昨日の予約は何件？', '2026-09-03', '2026-09-03'],
+  ['一昨日の予約は何組？', '2026-09-02', '2026-09-02'],
+  ['2026年7月15日の予約件数を教えて', '2026-07-15', '2026-07-15'],
+  ['2026年8月31日〜9月2日の予約は何件？', '2026-08-31', '2026-09-02'],
+]) {
+  test(`ordinary past daily zero: ${question}`, async () => {
+    const { env, search, calls } = bookingSearch();
+    env.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : ['2026-09-03T15:05:00Z'])); }
+    };
+    const store_key = 'bistrocavacava';
+    const period = { month_from: from.slice(0, 7), month_to: to.slice(0, 7) };
+    env.adminApiFetch = async url => {
+      const p = Object.fromEntries(new URL(url, 'https://test.invalid').searchParams);
+      calls.push(p);
+      const scope = p.booking_pace === '1'
+        ? { booking_pace: { total: { known: 0, unknown: 0 }, months: {} } }
+        : { visit_range: { from: p.visit_from, to: p.visit_to } };
+      return { store_key, period, ...scope, totals: { reservation_count: 0, guest_total: 0 },
+        by_month: [], items: [], truncated: false };
+    };
+    const result = await search(question);
+    assert.deepEqual(calls, [{ store_key, ...period, visit_from: from, visit_to: to, include_items }]);
+    assert.equal(env.reservationDisplayNames(result, question), '');
+    const evidence = sanitizedBookingEvidence(env, result.reservationFacts);
+    assert.ok(evidence.includes(`対象期間: ${from}〜${to}（日本時間）`));
+    assert.match(evidence, /集計: 予約 0組/);
+    assert.doesNotMatch(evidence, /推定対象/);
+    assert.match(await env.generateLocalConsultantReply(question, {}), /予約 0組/);
+  });
+}
+
+test('past daily list preserves nonempty details, rejects wrong dates and distinguishes timing', async () => {
+  const { env, search, calls } = bookingSearch();
+  const question = '昨日の予約一覧を見せて';
+  const result = await search(question);
+  assert.equal(calls[0].booking_pace, undefined);
+  assert.equal(result.reservationFacts.visitRange.from, '2026-09-03');
+  assert.match(env.reservationDisplayNames(result, question), /予約客A：山田/);
+  assert.match(sanitizedBookingEvidence(env, result.reservationFacts), /照会用合成プラン/);
+  const timed = await search('昨日の予約一覧を見せて。平均リードタイムも教えて');
+  assert.equal(calls[1].booking_pace, '1');
+  assert.equal(calls[1].include_items, '1');
+  assert.match(sanitizedBookingEvidence(env, timed.reservationFacts), /推定対象1組/);
+  for (const count of [0, 1]) {
+    env.adminApiFetch = async () => ({ totals: { reservation_count: count }, items: [], truncated: false,
+      visit_range: { from: '2026-09-02', to: '2026-09-02' } });
+    const mismatch = await search(question);
+    assert.ok(mismatch.loadError);
+    assert.equal(mismatch.reservationFacts, undefined);
   }
 });
 
@@ -2056,6 +2991,12 @@ test('ordinary day counts do not guess from a response to a different day', asyn
 test('release-blocker: full-month bands',async()=>{
   const {calls,search}=bookingSearch(); await search('2026年7月の予約の入り方を当日・前日・2日〜3日・4日〜7日・8日〜14日・15日〜30日・31日以上で教えて');
   assert.deepEqual(calls.map(c=>[c.visit_from,c.visit_to]),[[undefined,undefined]]);
+});
+test('release-blocker: ordinary tomorrow list',async()=>{
+  const {calls,search,env}=bookingSearch();
+  env.adminApiFetch=async url=>{const p=new URL(url,'https://test.invalid').searchParams; calls.push(p.get('booking_pace')); return p.has('booking_pace') ? {totals:null, booking_pace:{status:'not_yet'},items:[]} : {totals:{reservation_count:1},items:[{visit_at:'2026-09-05T12:00:00+09:00'}]};};
+  const result=await search('明日の予約一覧');
+  assert.deepEqual([calls[0],result?.reservationFacts?.items?.length],[null,1]);
 });
 test('release-blocker: effective label', async()=>{
   const {search}=bookingSearch();const r=await search('2026年5月以降の予約の入り方を月別に教えて'); assert.doesNotMatch(r.label,/2999/);
@@ -2181,7 +3122,7 @@ test('reservation-only and day-scope queries do not require a saved sales report
     'empty saved reports must still allow journal product-timeline questions',
   );
   assert.match(html, /function reservationJstDateKeyForClient\(value\)/);
-  assert.match(savedReportSearchSource, /enrichReservationFacts\([\s\S]*q,\s*\{ \.\.\.queryRequestOptions, visitFrom:/);
+  assert.match(savedReportSearchSource, /enrichReservationFacts\([\s\S]*q,\s*true/);
   assert.match(savedReportSearchSource, /async function tryProductTimelineFallback/);
   assert.match(savedReportSearchSource, /journalProductSearchOnly:\s*true/);
   assert.match(html, /verifiedData\.journalProductSearchOnly/);
@@ -3703,7 +4644,7 @@ test('same-store report replacement invalidates report and chat runs and release
 test('optional journal enrich APIs keep the captured store and shared abort signal', () => {
   const helpers = html.slice(
     html.indexOf('async function searchCloudJournalProducts'),
-    html.indexOf('function resolveReservationVisitWindows'),
+    html.indexOf('function wantsReservationAiDetail'),
   );
   assert.match(helpers, /options\.storeKey \|\| STORE_KEY/);
   assert.match(helpers, /timeoutMs:\s*options\.timeoutMs/);
@@ -3718,7 +4659,7 @@ test('optional journal enrich APIs keep the captured store and shared abort sign
   assert.match(planner, /enrichProductTimelineFacts\([\s\S]*detailRequestOptions/);
   assert.match(planner, /enrichCourseLineupFacts\(q, productTimelineFacts, detailRequestOptions\)/);
   assert.match(planner, /enrichJournalCohortComparisons\([\s\S]*detailRequestOptions/);
-  assert.match(planner, /enrichReservationFacts\(monthlyBreakdown, q, \{\s*\.\.\.detailRequestOptions, requestedMonths\s*\}\)/);
+  assert.match(planner, /enrichReservationFacts\(monthlyBreakdown, q, false, \{\s*\.\.\.detailRequestOptions, requestedMonths\s*\}\)/);
 });
 
 test('every post-start chat failure releases the loading state and input lock', () => {
@@ -3994,3 +4935,162 @@ test('the store ops tab stores KPI assumptions and never fills blanks with defau
   assert.equal(context.normalizeKpiAssumptionValue('abc', { min: 1, max: 10, integer: true }), null);
   assert.equal(context.normalizeKpiAssumptionValue('7', { min: 1, max: 10, integer: true }), 7);
 });
+
+// 期間を一つ選ぶ指定は、件数・一覧や数量詞の後の助詞によらず読取前に確認する。
+for (const withPos of [false, true]) {
+  for (const question of [
+    '7月と8月のうち1か月分だけ予約件数を教えて',
+    '7月と8月のうち1か月分だけ予約一覧を見せて',
+    '7月と8月のうち一ヶ月分だけ予約一覧を見せて',
+    '２０２６年７月と８月の内、１カ月分のみ予約一覧を見せて',
+    '7月と2026年8月の中から1ケ月分に絞って予約件数を教えて',
+    '7月と8月から一箇月分の予約一覧を見せて',
+    '7月と8月のうち１ヵ月を選んで予約一覧を見せて',
+    '先々月と先月の中でひと月分にして予約件数を教えて',
+    '7月と8月のうち一期間分で予約件数を教えて',
+    '7月と8月のうちひとつ選んで予約一覧を見せて',
+    '7月と8月の予約一覧のうち、1か月分',
+    '7月と8月のうちの1か月分だけ予約件数を教えて',
+    '7月と8月のうちの1か月分だけ予約一覧を見せて',
+    '7月と8月のうちの一ヶ月分だけ予約一覧を見せて',
+    '7月と8月の内の、ひと月分のみ予約一覧を見せて',
+    '7月と8月の中の１ヶ月分だけ予約件数を教えて',
+    '7月、8月、9月の中、ひと月分の予約一覧を見せて',
+    '7月と8月、うち一つの予約件数を教えて',
+    '7月と8月の内、いずれかの予約一覧を見せて',
+    '先々月と先月から、任意の1カ月分の予約一覧を見せて',
+    '7月の予約一覧と8月の予約一覧、ひとつだけお願い',
+    '7月と8月、1か月分だけ予約一覧を見せて',
+    '7月と8月を候補にして、1期間だけ予約件数を教えて',
+    '2025年12月と2026年1月の中の一つだけ予約一覧を見せて',
+  ]) test(`ship1 choice POS=${withPos} ${question}`, async () => {
+    const { env, calls } = bookingSearch();
+    let reads = 0;
+    env.readSavedReports = async () => {
+      reads++;
+      return withPos ? [{ period:'2026-07-01〜2026-07-31', totalSales:12000 }] : [];
+    };
+    const result = await env.searchSavedReportsByQuery(question);
+    assert.deepEqual([!!result?.reservationScopeQuestion, reads, calls.length], [true, 0, 0]);
+  });
+
+  for (const [question, windows] of [
+    ['7月と8月の予約件数を比較して', ['2026-07','2026-08']],
+    ['2026年7月と8月の予約のうち1日以内と4〜7日前の件数を比較して', ['2026-07','2026-08']],
+    ['2026年7月31日から8月1日までの予約件数を教えて', ['2026-07-31/2026-08-01']],
+    ['2026年7月から8月の予約件数を教えて', ['2026-07']],
+    ['2026年12月から2027年1月までの予約件数を教えて', ['2026-12']],
+    ['2026年12月と2027年1月の予約件数を比較して', ['2026-12','2027-01']],
+    ['7月と8月の予約を1か月分ずつ集計して', ['2026-07','2026-08']],
+    ['7月と8月の予約のうち1日前と2〜3日前の組数を比較して', ['2026-07','2026-08']],
+  ]) test(`ship1 calendar POS=${withPos} ${question}`, async () => {
+    const { calls, search } = bookingSearch(withPos ? [{ period:'2026-07-01〜2026-07-31', totalSales:12000 }] : []);
+    const result = await search(question);
+    assert.ok(!result?.reservationScopeQuestion);
+    assert.deepEqual(calls.map(c => c.visit_from ? `${c.visit_from}/${c.visit_to}` : c.month_from), windows);
+    assert.ok(calls.every(c => c.include_items === '0'));
+  });
+}
+
+for (const withPos of [false, true]) {
+  const list = '明日の予約一覧を見せて。';
+  for (const [suffix, rows, names = false] of [
+    ...['限定でお願いします', '制限でお願いします', '限定', '限定、お願いします', '限定で、お願いします',
+      '限定お願いします', '限定にしてください', 'の限定でお願いできますか？', 'に限定した一覧を見せて',
+      '限定の表示でお願いします', '制限の一覧をお願いします', '限定表示でお願いします',
+      '限定でお願いいたします', '限定の予約一覧を表示してください', 'に制限した表示をお願いします',
+      'のみの表示をお願いします', 'だけの一覧でお願いします', 'のみで、お願いします', 'だけお願いします'].flatMap(ending => [
+      [`ただし、件数${ending}`, false], [`ただし、コース名${ending}`, true],
+    ]),
+    ['ただし、表示はコース名限定でお願いします', true],
+    ['ただし、表示する項目は、コース名制限で、お願いできますか？', true],
+    ['表示は、コース名、限定でお願いします', true],
+    ['コース名と氏名限定でお願いします', true, true],
+    ['表示は氏名とコース名制限で、お願いします', true, true],
+    ['氏名、コース名限定の一覧でお願いします', true, true],
+    ['ただし、受付区分限定でお願いします', false], ['未定義の名前制限でお願いします', false],
+    ['コース名限定で何件あるか教えて', false], ['表示はコース名限定で。氏名は不要', false],
+    ['件数に限定しないでください', true, true], ['表示は件数に限定しません', true, true],
+    ['表示は件数に限定しない', true, true], ['件数に限定しないで、氏名もお願いします', true, true],
+    ['表示はコース名もお願いします', true, true], ['表示はコース名も追加してください', true, true],
+    ['件数限定ではなく、予約一覧もお願いします', true, true],
+    ['コース名に制限せず、氏名も表示してください', true, true],
+    ...['に制限してください', 'に限定します', 'に制限します', 'に限定する', 'に制限していただけますか？',
+      'に限定してもらえませんか？', 'にします', 'にしてください', 'にする', 'のみでお願いします', 'のみで結構です'].flatMap(ending => [
+      [`ただし、表示は件数${ending}`, false], [`表示はコース名${ending}`, true],
+    ]),
+    ['ただし、表示はコース名に制限してください', true],
+    ['件数に制限して', false], ['コース名に制限し、表示してください', true],
+    ['件数にしてください', false], ['コース名にしてほしいです', true],
+    ['表示するのは件数です', false], ['表示するのは「コース名」です。', true],
+    ['表示するのはコース名と予約時間', true], ['表示項目はコース名と人数でお願いします', true],
+    ['表示はコース名のみにしてください', true], ['出力項目は予約者名とコース名にします', true, true],
+    ['表示するのはコース名と氏名です', true, true], ['表示は氏名とコース名に制限してください', true, true],
+    ['表示は未指定欄に制限します', false], ['表示するのは受付区分です', false],
+    ['受付区分に制限してください', false], ['受付区分に限定します', false],
+    ['ただし、受付区分にしてください', false], ['未定義の名前に制限して', false],
+    ['表示するのは件数だけでなく、コース名も教えてください', true, true],
+    ['表示は件数に限定せず、予約一覧もお願いします', true, true],
+    ['表示するのはコース名のみです', true], ['コース名のみです', true],
+    ['表示はコース名に限定していただけますでしょうか？', true],
+    ['表示はコース名に制限して下さいね。', true],
+    ['表示する項目は、予約者名とコース名でお願いします', true, true],
+    ['ただし、表示は整理符号に留めてください', false], ['表示項目は不明な名前に限定します', false],
+    ['表示はコース名に制限して。氏名は除外してください', false],
+    ['件数に制限せず、予約一覧もお願いします', true, true],
+    ['件数だけでなく、コース名も教えてください', true, true],
+    ['コース名も表示してください', true, true], ['件数を別途教えてください', true, true],
+    ['キャンセル分を除外してください', true, true],
+  ]) test(`ship1 fields POS=${withPos} ${list}${suffix}`, async () => {
+    const question = list + suffix;
+    const { calls, env, search } = bookingSearch(withPos ? [{ period:'2026-09-01〜2026-09-30', totalSales:12000,
+      sales:[{ date:'2026-09-05', total:12000, customers:2, items:[] }] }] : []);
+    const result = await search(question);
+    if (withPos) assert.equal(result.totalSales, 12000);
+    assert.deepEqual(calls.map(c => [c.visit_from,c.visit_to,c.include_items]), [['2026-09-05','2026-09-05',rows ? '1' : '0']]);
+    const facts = result.reservationFacts;
+    assert.deepEqual([facts.itemsIncluded, facts.items.length, facts.showNames], [rows, Number(rows), names]);
+    const evidence = sanitizedBookingEvidence(env, facts);
+    assert.match(evidence, /予約 2組/);
+    assert.equal(evidence.includes('照会用合成プラン'), rows);
+    const display = env.reservationDisplayNames(result, question);
+    if (names) assert.match(display, /予約客A：山田/);
+    else assert.equal(display, '');
+  });
+
+  const independent = '7月は予約一覧を見せて。8月は予約一覧を見せて。';
+  for (const [question, rows, names] of [
+    ['7月と8月の予約一覧を見せて。ただし、件数限定でお願いします', '00', '00'],
+    ['7月の予約一覧と8月の予約一覧を見せて。ただし、コース名限定でお願いします', '11', '00'],
+    [independent + 'ただし、両月とも表示はコース名限定でお願いします', '11', '00'],
+    [independent + 'どちらの月も氏名とコース名限定でお願いします', '11', '11'],
+    [independent + '両月とも受付区分限定でお願いします', '00', '00'],
+    [independent + 'ただし、コース名限定でお願いします', '11', '10'],
+    ['7月は予約一覧を見せて。8月は予約件数を教えて', '10', '10'],
+    ['7月と8月の予約一覧を見せて。ただし、表示は件数に制限してください', '00', '00'],
+    ['7月の予約一覧と8月の予約一覧を見せて。表示はコース名に限定します', '11', '00'],
+    ['7月の予約一覧と8月の予約一覧。表示するのはコース名です', '11', '00'],
+    [independent + '両月とも表示は件数にします', '00', '00'],
+    [independent + 'どちらの月も表示するのはコース名です', '11', '00'],
+    [independent + '両月とも表示は未定義欄に制限します', '00', '00'],
+    [independent + '表示はコース名に制限してください', '11', '10'],
+    [independent + '表示するのは件数です', '10', '10'],
+    ['7月の予約一覧を見せて。表示はコース名にします。8月の予約一覧を見せて', '11', '01'],
+    ['7月の予約一覧を見せて。表示は件数にします。8月の予約一覧を見せて。表示はコース名に限定します', '01', '00'],
+  ]) test(`ship1 periods POS=${withPos} ${question}`, async () => {
+    const { calls, env, search } = bookingSearch(withPos ? [{ period:'2026-07-01〜2026-07-31', totalSales:12000 }] : []);
+    const result = await search(question);
+    const months = ['2026-07','2026-08'];
+    assert.deepEqual(calls.map(c => [c.month_from,c.month_to,c.include_items]), months.map((m,i) => [m,m,rows[i]]));
+    const display = env.reservationDisplayNames(result, question);
+    if (!names.includes('1')) assert.equal(display, '');
+    for (const [i, month] of months.entries()) {
+      const facts = result.periods[i].reservationFacts;
+      assert.deepEqual([facts.items.length, facts.showNames], [Number(rows[i]), names[i] === '1']);
+      const evidence = sanitizedBookingEvidence(env, facts);
+      assert.match(evidence, /予約 2組/);
+      assert.equal(evidence.includes('照会用合成プラン'), rows[i] === '1');
+      assert.equal(display.includes(month+'-01 18:00'), names[i] === '1');
+    }
+  });
+}
