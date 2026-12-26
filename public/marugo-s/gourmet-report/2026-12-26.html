@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta name="robots" content="noindex,nofollow">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARUGO S グルメサイト掲載・口コミ分析（2026年12月26日）</title>
+<style>
+    :root {
+      --bg: #f6f3ee;
+      --paper: #fffdf9;
+      --ink: #1c1916;
+      --muted: #5c564e;
+      --line: #e4ddd3;
+      --line-strong: #cfc6b8;
+      --accent: #8b1e2d;
+      --accent-soft: #f3e6e7;
+      --info: #1f4b63;
+      --info-bg: #eef5f8;
+      --danger: #9b1c1c;
+      --danger-bg: #fdecec;
+      --warning: #8a5a12;
+      --warning-bg: #f8f0de;
+      --pro: #1f5a3a;
+      --pro-bg: #eaf5ee;
+      --con: #8a3a1a;
+      --con-bg: #f8eee8;
+      --chart: #2c5f7a;
+      --chart-emphasis: #8b1e2d;
+      --chart-rest: #8aa4b3;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(28, 25, 22, 0.06), 0 8px 24px rgba(28, 25, 22, 0.05);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", YuGothic, "Meiryo", sans-serif;
+      font-size: 16px;
+      line-height: 1.8;
+      letter-spacing: 0.01em;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    header.hero {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 36px 36px 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.4;
+      margin: 0 0 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .summary {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    nav.toc {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 36px;
+    }
+    nav.toc h2 {
+      font-size: 13px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    nav.toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      columns: 2;
+      gap: 0 24px;
+    }
+    nav.toc li { break-inside: avoid; }
+    nav.toc a {
+      display: block;
+      padding: 4px 0;
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    nav.toc a:hover { color: var(--accent); border-bottom-color: var(--line); }
+    nav.toc span.num {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    section.block {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 28px 32px 32px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+    }
+    section.block > h2 {
+      font-size: 20px;
+      margin: 0 0 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      font-size: 16px;
+      margin: 22px 0 10px;
+    }
+    p { margin: 0 0 14px; }
+    p:last-child { margin-bottom: 0; }
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: -6px 0 16px;
+    }
+    .callout {
+      background: var(--info-bg);
+      border-left: 4px solid var(--info);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 18px;
+      margin: 0 0 16px;
+    }
+    .callout .lead {
+      font-weight: 700;
+      color: var(--info);
+      margin: 0 0 6px;
+    }
+    .callout p { margin: 0; }
+    dl.props {
+      margin: 16px 0 0;
+      border-top: 1px solid var(--line);
+    }
+    dl.props > div {
+      display: grid;
+      grid-template-columns: 7.5em 1fr;
+      gap: 8px 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    dl.props dt {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    dl.props dd { margin: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 10px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr:hover td { background: #faf7f2; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      line-height: 1.6;
+    }
+    .badge.high { background: var(--danger-bg); color: var(--danger); }
+    .badge.mid, .badge.low { background: var(--warning-bg); color: var(--warning); }
+    .chart-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 18px 10px;
+      margin: 16px 0;
+      background: #fff;
+    }
+    .chart-card .chart-label {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0 0 12px;
+      color: var(--muted);
+    }
+    .hbar {
+      display: grid;
+      grid-template-columns: 6.5em 1fr 3em;
+      gap: 6px 10px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .hbar .name { color: var(--ink); text-align: right; }
+    .hbar .track {
+      height: 14px;
+      background: #efeae3;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hbar .fill {
+      height: 100%;
+      background: var(--chart);
+      border-radius: 999px;
+    }
+    .hbar.emphasis .fill { background: var(--chart-emphasis); }
+    .hbar .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+    .axis-note { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+    .cols {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      height: 180px;
+      padding: 8px 8px 0;
+      border-bottom: 1px solid var(--line-strong);
+    }
+    .col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      height: 100%;
+      min-width: 0;
+    }
+    .col .bar-wrap {
+      width: 100%;
+      max-width: 48px;
+      height: 140px;
+      display: flex;
+      align-items: flex-end;
+    }
+    .col .bar {
+      width: 100%;
+      background: var(--chart);
+      border-radius: 6px 6px 0 0;
+      min-height: 2px;
+    }
+    .col .cval {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
+    .col .clabel {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    blockquote.quote {
+      margin: 16px 0;
+      padding: 14px 18px 14px 20px;
+      border-left: 3px solid var(--accent);
+      background: #fbf8f4;
+      border-radius: 0 10px 10px 0;
+    }
+    blockquote.quote p { margin: 0 0 8px; }
+    blockquote.quote footer {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    ul.procon, ol.steps, ol.ops {
+      margin: 8px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    ul.procon li, ol.steps li, ol.ops li {
+      position: relative;
+      padding: 8px 0 8px 28px;
+    }
+    ul.pro.procon li::before, ul.con.procon li::before {
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 18px;
+    }
+    ul.pro.procon li::before { content: "+"; background: var(--pro-bg); color: var(--pro); }
+    ul.con.procon li::before { content: "−"; background: var(--con-bg); color: var(--con); }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 8px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card.pro { background: var(--pro-bg); border-color: #d5e8db; }
+    .card.con { background: var(--con-bg); border-color: #eddcd3; }
+    .card h3 { margin: 0 0 8px; }
+    ol.steps { counter-reset: step; }
+    ol.steps li { padding-left: 42px; margin-bottom: 10px; }
+    ol.steps li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 26px;
+    }
+    ol.steps .stitle { font-weight: 700; display: block; }
+    ol.steps .sdetail { color: var(--muted); font-size: 14.5px; }
+    ol.ops { counter-reset: op; }
+    ol.ops li { padding-left: 36px; margin-bottom: 8px; }
+    ol.ops li::before {
+      counter-increment: op;
+      content: counter(op) ".";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      color: var(--muted);
+      font-weight: 700;
+      width: 24px;
+    }
+    .sources {
+      display: grid;
+      gap: 8px;
+    }
+    .sources a {
+      display: block;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      background: #fff;
+    }
+    .sources a:hover { border-color: var(--accent); }
+    .sources .site {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sources .title { font-weight: 700; }
+    a.ext { color: var(--info); word-break: break-all; }
+    td a.ext { font-size: 12.5px; }
+    footer.note {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .top-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .top-link:hover { color: var(--accent); }
+    @media (max-width: 720px) {
+      header.hero, section.block { padding: 22px 18px; }
+      nav.toc ol { columns: 1; }
+      .split { grid-template-columns: 1fr; }
+      dl.props > div { grid-template-columns: 1fr; gap: 2px; }
+      table { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: #fff; }
+      .page { padding: 0; max-width: none; }
+      header.hero, section.block, nav.toc {
+        box-shadow: none;
+        border-color: #ddd;
+        break-inside: avoid;
+      }
+      a.ext { color: inherit; }
+    }
+    .delta { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    .delta.up { background: var(--pro-bg); color: var(--pro); }
+    .delta.flat { background: #efeae3; color: var(--muted); }
+    .delta.down { background: var(--con-bg); color: var(--con); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 8px 0 16px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 12px; background: #fff; }
+    .kpi .k { font-size: 12px; color: var(--muted); font-weight: 700; display: block; }
+    .kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; display: block; }
+    .kpi .d { font-size: 12px; color: var(--muted); }
+    @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    th:first-child, td:first-child { min-width: 7.5em; white-space: nowrap; }
+    @media (max-width: 640px) { th:first-child, td:first-child { white-space: normal; min-width: 5em; } }
+      .badge.mid { background: var(--warning-bg); color: var(--warning); }
+    .badge.low { background: #efeae3; color: var(--muted); }
+    .badge.new { background: var(--accent-soft); color: var(--accent); }
+    table.check td { font-size: 13.5px; }
+    table.check td:nth-child(2) { min-width: 6.5em; }
+    @media (max-width: 640px) { table.check td:nth-child(2) { min-width: 0; } }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <p class="eyebrow">WEEKLY GOURMET &amp; SOCIAL INSIGHT REPORT — MARUGO S</p>
+    <h1>MARUGO S グルメサイト掲載・口コミ分析</h1>
+    <p class="summary">東京ドームシティ・FOOD STADIUM TOKYO内のワインバー＆スパイスカレー「MARUGO S（マルゴエス）」について、2026年12月26日（土）時点の主要グルメサイト・施設告知・公式Instagram・X（X調査v2・前回データの引き継ぎ）を横断分析しました。</p>
+    <div class="meta">
+      <span>調査日：2026年12月26日（土）09:07〜09:16 JST</span>
+      <span>前回比較：2026年12月19日（土）版</span>
+      <span>対象店舗：MARUGO S（マルゴエス／水道橋・東京ドームシティ）</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="目次">
+    <h2>目次</h2>
+    <ol>
+      <li><a href="#s1">調査の要点</a></li>
+      <li><a href="#s2">前回（12/19）からの変化</a></li>
+      <li><a href="#s3">店舗の確認</a></li>
+      <li><a href="#s4">サイト横断の評価</a></li>
+      <li><a href="#s5">食べログ口コミ（全33件）と傾向</a></li>
+      <li><a href="#s6">サイト間の情報の食い違い</a></li>
+      <li><a href="#s7">掲載内容チェック</a></li>
+      <li><a href="#s8">X上の言及（X調査v2）</a></li>
+      <li><a href="#s9">公式Instagramの状況</a></li>
+      <li><a href="#s10">強みと課題</a></li>
+      <li><a href="#s11">改善提案</a></li>
+      <li><a href="#s12">取得不可・要確認・主な出典</a></li>
+    </ol>
+  </nav>
+
+  <section id="s1">
+    <h2>調査の要点</h2>
+    <div class="callout danger">
+      <strong>今週の最優先事項（大晦日まであと5日）：</strong>FOOD STADIUM TOKYOの2026年12月4日付お知らせは、本日も「29:00閉店（フードL.O.28:00／ドリンクL.O.28:30）」のままです。一方、公式サイト・ホットペッパー・ぐるなびは「12月31日は翌2時（26:00）まで」のまま、食べログ・ヒトサラ・じゃらんには12/31延長の記載がありません。Instagramプロフィールも Open 11:00／Close 23:00 のみです。前回（12/19）から媒体間の表記は変わっておらず、3時間差が残っています。
+    </div>
+    <p><strong>食べログ（2026/12/26 09:09 JST ライブ取得）：</strong>店舗点数は<strong>3.20</strong>（12/19比 ±0）、口コミは<strong>33人（+1）</strong>、保存は<strong>405人（±0）</strong>です。保存数は前回までの連続増加が止まりました。新たに加わった口コミは2026年12月訪問・総合<strong>3.7</strong>（項目別は未入力）で、ユーザー総合平均は3.48→<strong>3.49（+0.01）</strong>、分布の3.5〜3.9は8人→9人です。写真は店舗ページのタブ表示で<strong>119</strong>でした（12/19は総数未取得、12/12は117）。</p>
+    <p><strong>ホットペッパーグルメ：</strong>口コミは3件のまま（評点は5件未満のため未表示）。コース説明の「食べログ限定オープン記念価格」も未修正です。ぐるなび・ヒトサラ・じゃらんに口コミ増加や基本情報の変更は見当たりませんでした。Googleマップの評点・口コミ数は、取得したHTMLに店舗の評価が含まれず<strong>取得不可</strong>です。</p>
+    <p><strong>X調査v2：</strong>前回（12/19）の採用・除外を引き継ぎ、2026-12-12T00:00:00Z以降の新着を確認しました。MARUGO Sの新規採用は<strong>0件</strong>です。1年境界が2025-12-26T00:00:00Zへ進んだため、採用済み2件（2025/12/21、2025/12/25）を直近1年から「それより前」へ移しました。採用合計は38件のまま、直近1年29件・それより前9件です。</p>
+    <p><strong>公式Instagram（2026/12/26 09:07 JST、ログインなし）：</strong>フォロワー<strong>225</strong>（12/19の222から+3）、フォロー中175（+3）、投稿数21。最終投稿は<strong>2026-12-08</strong>の冬季限定「生搾りモンブラン」で、以降18日間は新規投稿がありません。直近1か月の投稿は5件、見えた直近12件はすべて写真でリールは0件です。</p>
+  </section>
+
+  <section id="s2">
+    <h2>前回（12/19）からの変化</h2>
+    <p>今回値は2026年12月26日09:07〜09:16（JST）に各ライブページ、提供済みのInstagram実測、X公式コネクタから確認した値です。検索スニペットやキャッシュは使っていません。</p>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">食べログ 店舗点数</div><div class="kpi-value">3.20</div><div class="kpi-delta">12/19比 ±0</div></div>
+      <div class="kpi"><div class="kpi-label">食べログ 口コミ</div><div class="kpi-value">33人</div><div class="kpi-delta up">12/19比 +1（3.7が1件増）</div></div>
+      <div class="kpi"><div class="kpi-label">食べログ 保存</div><div class="kpi-value">405人</div><div class="kpi-delta">12/19比 ±0（連続増が停止）</div></div>
+      <div class="kpi"><div class="kpi-label">食べログ ユーザー平均</div><div class="kpi-value">3.49</div><div class="kpi-delta up">12/19比 +0.01（3.48→3.49）</div></div>
+      <div class="kpi"><div class="kpi-label">ホットペッパー 口コミ</div><div class="kpi-value">3件</div><div class="kpi-delta">12/19比 ±0</div></div>
+      <div class="kpi"><div class="kpi-label">Instagram フォロワー</div><div class="kpi-value">225</div><div class="kpi-delta up">12/19比 +3（222→225）</div></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>項目</th><th>12/12版</th><th>12/19版</th><th>今回（12/26）</th><th>12/19比</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>食べログ 店舗点数</td><td>3.20</td><td>3.20</td><td>3.20</td><td>±0</td></tr>
+          <tr><td>食べログ 口コミ数</td><td>31人</td><td>32人</td><td>33人</td><td>+1人（総合3.7）</td></tr>
+          <tr><td>食べログ 保存数</td><td>401人</td><td>405人</td><td>405人</td><td>±0</td></tr>
+          <tr><td>食べログ ユーザー平均</td><td>3.53</td><td>3.48</td><td>3.49</td><td>+0.01</td></tr>
+          <tr><td>食べログ 項目別平均</td><td>味3.52／サ3.41／雰3.37／CP3.25／酒3.41</td><td>同じ</td><td>味3.52／サ3.41／雰3.37／CP3.25／酒3.41</td><td>±0（新規は項目未入力）</td></tr>
+          <tr><td>食べログ 点数分布</td><td>5.0:1／4.0台:7／3.5台:8／3.0台:15</td><td>5.0:1／4.0台:7／3.5台:8／3.0台:15／2.0台:1</td><td>5.0:1／4.0台:7／3.5台:9／3.0台:15／2.0台:1</td><td>3.5〜3.9 +1</td></tr>
+          <tr><td>食べログ 写真</td><td>117枚</td><td>総数表示未取得</td><td>119（店舗ページの写真タブ）</td><td>12/19との差は確定不可。12/12比では+2</td></tr>
+          <tr><td>ホットペッパー 口コミ</td><td>2件</td><td>3件</td><td>3件（評点未表示）</td><td>±0</td></tr>
+          <tr><td>ぐるなび／ヒトサラ／じゃらん</td><td>基本情報のみ</td><td>変化なし</td><td>基本情報のみ。じゃらんのクチコミ0件</td><td>±0</td></tr>
+          <tr><td>Googleマップ</td><td>取得不可</td><td>取得不可</td><td>取得不可（HTMLに店舗評価なし）</td><td>—</td></tr>
+          <tr><td>FOOD STADIUM 12/31告知</td><td>27:00閉店</td><td>29:00閉店（L.O.28:00/28:30）</td><td>29:00閉店（L.O.28:00/28:30）</td><td>変化なし。店舗側との3時間差は継続</td></tr>
+          <tr><td>Instagram</td><td>222／171</td><td>222／172・投稿21（メタのみ）</td><td>225／175・投稿21・最終投稿12/8</td><td>フォロワー+3／フォロー中+3</td></tr>
+          <tr><td>X調査</td><td>直近7日 0件</td><td>直近1年31件・それ以前7件</td><td>新規採用0件。境界移行2件。直近1年29件・それより前9件</td><td>採用合計38件は同じ</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>食べログ 保存数の推移（人）</h3>
+    <svg viewBox="0 0 740 190" width="100%" style="max-width:740px;display:block;margin:12px 0;" role="img" aria-label="食べログ保存数の推移 11月11日381人から12月26日405人">
+      <rect x="0" y="0" width="740" height="190" rx="10" fill="#fffdf9" stroke="#e4ddd3"/>
+      <line x1="60" y1="30" x2="700" y2="30" stroke="#eee7dc" stroke-dasharray="4 4"/>
+      <line x1="60" y1="80" x2="700" y2="80" stroke="#eee7dc" stroke-dasharray="4 4"/>
+      <line x1="60" y1="130" x2="700" y2="130" stroke="#eee7dc" stroke-dasharray="4 4"/>
+      <text x="50" y="34" font-size="11" fill="#5c564e" text-anchor="end">410</text>
+      <text x="50" y="84" font-size="11" fill="#5c564e" text-anchor="end">395</text>
+      <text x="50" y="134" font-size="11" fill="#5c564e" text-anchor="end">380</text>
+      <polyline fill="none" stroke="#8b1e2d" stroke-width="3" points="90,126.7 168.6,120.0 247.1,100.0 325.7,86.7 404.3,63.3 482.9,60.0 561.4,46.7 640,46.7"/>
+      <circle cx="90" cy="126.7" r="4.5" fill="#2c5f7a"/><text x="90" y="118" font-size="11" text-anchor="middle" fill="#1c1916">381</text><text x="90" y="156" font-size="11" text-anchor="middle" fill="#5c564e">11/11</text>
+      <circle cx="168.6" cy="120.0" r="4.5" fill="#2c5f7a"/><text x="168.6" y="111" font-size="11" text-anchor="middle" fill="#1c1916">383</text><text x="168.6" y="156" font-size="11" text-anchor="middle" fill="#5c564e">11/14</text>
+      <circle cx="247.1" cy="100.0" r="4.5" fill="#2c5f7a"/><text x="247.1" y="91" font-size="11" text-anchor="middle" fill="#1c1916">389</text><text x="247.1" y="156" font-size="11" text-anchor="middle" fill="#5c564e">11/21</text>
+      <circle cx="325.7" cy="86.7" r="4.5" fill="#2c5f7a"/><text x="325.7" y="78" font-size="11" text-anchor="middle" fill="#1c1916">393</text><text x="325.7" y="156" font-size="11" text-anchor="middle" fill="#5c564e">11/28</text>
+      <circle cx="404.3" cy="63.3" r="4.5" fill="#2c5f7a"/><text x="404.3" y="54" font-size="11" text-anchor="middle" fill="#1c1916">400</text><text x="404.3" y="156" font-size="11" text-anchor="middle" fill="#5c564e">12/10</text>
+      <circle cx="482.9" cy="60.0" r="4.5" fill="#2c5f7a"/><text x="482.9" y="51" font-size="11" text-anchor="middle" fill="#1c1916">401</text><text x="482.9" y="156" font-size="11" text-anchor="middle" fill="#5c564e">12/12</text>
+      <circle cx="561.4" cy="46.7" r="4.5" fill="#2c5f7a"/><text x="561.4" y="36" font-size="11" text-anchor="middle" fill="#1c1916">405</text><text x="561.4" y="156" font-size="11" text-anchor="middle" fill="#5c564e">12/19</text>
+      <circle cx="640" cy="46.7" r="6" fill="#8b1e2d"/><text x="640" y="36" font-size="12" font-weight="700" text-anchor="middle" fill="#8b1e2d">405</text><text x="640" y="156" font-size="11" font-weight="700" text-anchor="middle" fill="#8b1e2d">12/26</text>
+      <text x="60" y="178" font-size="10.5" fill="#5c564e">※縦軸は380〜410人を拡大表示。12/19まで増加が続き、12/19→12/26は405人のまま横ばい。</text>
+    </svg>
+  </section>
+
+  <section id="s3">
+    <h2>店舗の確認</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>確認内容（2026年12月26日時点）</th></tr></thead>
+        <tbody>
+          <tr><td>店名</td><td>MARUGO S（マルゴエス）。SNSでは「MARUGO:S」「MARUGOS」「MARUGO-S」「マルゴ エス」も混在</td></tr>
+          <tr><td>住所</td><td>東京都文京区後楽1-3-61 東京ドームシティ 黄色いビル2F FOOD STADIUM TOKYO（グループ他店とは別店舗）</td></tr>
+          <tr><td>電話番号</td><td>公式・食べログ・ホットペッパー・ぐるなび・ヒトサラで同一番号を確認（媒体間の不一致なし）</td></tr>
+          <tr><td>営業時間</td><td>通常 11:00〜23:00（料理L.O.22:00／ドリンクL.O.22:30）、年中無休・元旦営業。<br><strong>※12/31延長は未統一：</strong>公式・ホットペッパー・ぐるなび「翌2時（26:00）まで」。FOOD STADIUM TOKYO告知「29:00閉店（フードL.O.28:00／ドリンクL.O.28:30）」。食べログ・ヒトサラ・じゃらん・Instagramプロフィールには延長記載なし。</td></tr>
+          <tr><td>オープン日</td><td>2025年12月9日。Instagramでは2026年12月9日に1周年、2027年1月9日〜22日に記念イベント予定と告知。</td></tr>
+          <tr><td>専用席</td><td>公式・食べログは専用カウンター24席（食べログの席数欄は480席〈専用カウンター席24席〉）。ホットペッパーは総席数22席（専用席22席）／最大宴会480人。</td></tr>
+          <tr><td>公式URL／SNS</td><td><a href="https://marugo-s.com/s/" target="_blank" rel="noopener noreferrer">https://marugo-s.com/s/</a> ／ Instagram <a href="https://www.instagram.com/marugo_s.official/" target="_blank" rel="noopener noreferrer">@marugo_s.official</a>（店舗公式Xアカウントは未確認）</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="s4">
+    <h2>サイト横断の評価</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>媒体</th><th>評点</th><th>口コミ数</th><th>保存等</th><th>状況・新規掲載の確認（12/26時点）</th></tr></thead>
+        <tbody>
+          <tr><td>食べログ</td><td>3.20（ユーザー平均3.49）</td><td>33件（+1）</td><td>保存 405人（±0）</td><td>公式登録・予約可。新規は総合3.7。写真タブ119。</td></tr>
+          <tr><td>ホットペッパー</td><td>未表示（5件未満）</td><td>3件（±0）</td><td>ブックマークしているレポーター8人</td><td>ネット予約可。前回確認の3件から増加なし。</td></tr>
+          <tr><td>楽天ぐるなび</td><td>未表示</td><td>店舗ページ上に件数表示なし</td><td>—</td><td>基本情報あり。営業時間の12/31表記は前回と同じ「翌2時まで」。</td></tr>
+          <tr><td>ヒトサラ</td><td>未表示</td><td>投稿の新規は確認されず</td><td>—</td><td>基本情報のみ。12/31延長の記載なし。</td></tr>
+          <tr><td>じゃらんnet</td><td>-.-</td><td>クチコミ0件</td><td>—</td><td>基本情報のみ。12/31延長の記載なし。</td></tr>
+          <tr><td>Googleマップ</td><td>取得不可</td><td>取得不可</td><td>—</td><td>取得HTMLに店舗の評点・口コミ数が含まれず。参考として前回も取得不可、11/28時点の記録は4.4（23件）だが今回のライブ値ではない。</td></tr>
+          <tr><td>一休／Retty／Yahoo!／PayPayグルメ／TripAdvisor／OZmall</td><td>—</td><td>—</td><td>—</td><td>2026/12/26の検索では、MARUGO S（東京ドームシティ）の新規掲載ページは確認されず。ヒットしたのはグループ他店や無関係の「MARUGO」。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="s5">
+    <h2>食べログ口コミ（全33件）と傾向</h2>
+    <p>2026年12月26日時点で、口コミ一覧1ページ目21件＋2ページ目12件＝33件を確認しました。前回（12/19）から1件増えています。</p>
+    <div class="callout info">
+      <strong>今週新たに加わった食べログ口コミ（solt7・2026/12訪問・1回目）：</strong>総合 3.7（項目別は未入力）／利用金額 ￥1,000〜￥1,999（1人）。<br>
+      要旨：「東京ドームでイベント前の昼食に寄りました。この日限定なのか、ホームページでは見られませんでしたが、この日二種盛りは雑穀米に、シーフードときのこのキーマ。付け合わせは、カボチャにキュウリにレンコン、なぜかかいわれ大根。真ん中に漬け卵。ミニホットチャイも追加しました。安くはなかったけど、雑穀米は香ばしくて、カレーもさらっとしてイベント前には良かったです。」<br>
+      → イベント前ランチとしての使いやすさと、雑穀米・さらっとしたカレーは好意的です。「安くはなかった」は価格への留保です。当日の二種盛りがホームページに見当たらなかった、という記述は、季節メニューの掲載遅れと重なります。Instagramの12月カレー告知（シーフードカレー、きのこカレー、赤米）と内容が近いですが、同一メニューだとまでは断定しません。
+    </div>
+    <div class="sub-grid">
+      <div class="mini-card">
+        <strong>項目別平均（12/26時点・±0）</strong>
+        <p>料理・味：3.52<br>サービス：3.41<br>酒・ドリンク：3.41<br>雰囲気：3.37<br>コストパフォーマンス：3.25（5項目中最低）</p>
+      </div>
+      <div class="mini-card">
+        <strong>総合評価の分布（全33人）</strong>
+        <p>5.0：1人<br>4.0〜4.4：7人<br>3.5〜3.9：9人（+1）<br>3.0〜3.4：15人<br>2.0〜2.4：1人</p>
+      </div>
+    </div>
+    <h3>よく出てくる強み</h3>
+    <ul>
+      <li>フードコートで本格スパイスカレーと酒が楽しめる点。3種盛り、味変、ワインやカルダモンレモンサワーへの言及が既存口コミにあります。</li>
+      <li>東京ドームのイベント前後に使える点。今回の新規口コミも「イベント前の昼食」で、さらっとしたカレーがイベント前に良かったと書いています。</li>
+      <li>ホットペッパーの12/10来店口コミ（4.0）は、スパイスカレー3種、付け合わせの彩り、席を予約できる安心感、スタッフの感じの良さを評価しています。今週の新規追加はありません。</li>
+    </ul>
+    <h3>繰り返し出る不満や留保</h3>
+    <ul>
+      <li>コスパ感（項目別CP 3.25）。今回の3.7でも「安くはなかった」とあります。</li>
+      <li>前回追加された土曜夕方テイクアウトの総合2.0（kuroneko_212）は残っています。「30分以上待たされた」「特に感動はない」という指摘で、混雑時の待ち時間案内が課題です。</li>
+    </ul>
+  </section>
+
+  <section id="s6">
+    <h2>サイト間の情報の食い違い</h2>
+    <p>通常営業（11:00〜23:00、料理L.O.22:00、ドリンクL.O.22:30、年中無休）は主要サイトで一致しています。12/31延長、価格、席数など、前回指摘した食い違いは本日も残っています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>食い違いの内容（2026/12/26時点）</th><th>優先度</th></tr></thead>
+        <tbody>
+          <tr><td>12/31の営業時間</td><td>公式・ホットペッパー・ぐるなび：「12月31日は翌2時（26:00）まで」。FOOD STADIUM TOKYO告知：「29:00閉店（フードL.O.28:00／ドリンクL.O.28:30）」。食べログ・ヒトサラ・じゃらん・Instagramプロフィールには延長記載なし。差は3時間のまま。</td><td><span class="tag-hi">高</span></td></tr>
+          <tr><td>3種カレーの価格</td><td>公式：3種1,800円（1種1,400円・2種1,600円）。ホットペッパー料理ページ：3種2,100円。食べログ：「1,400円〜」。</td><td><span class="tag-hi">高</span></td></tr>
+          <tr><td>席数</td><td>公式：専用カウンター24席。食べログ：480席（専用カウンター席24席）。ホットペッパー：総席数22席（専用席22席）／最大宴会480人。</td><td><span class="tag-hi">高</span></td></tr>
+          <tr><td>飲み放題</td><td>ホットペッパー店舗情報「飲み放題 なし」。同サイトのコースは「フリードリンク30種／2時間制」。食べログはコースに飲み放題を含む。</td><td><span class="tag-md">中</span></td></tr>
+          <tr><td>スノーシェイブ</td><td>Instagramプロフィールに「スノー・シェイブ」が残る。12/8投稿の定型文では「スノーシェイブ(夏季限定)」。公式1,400円、食べログ・ホットペッパー1,200円。公式は「マストメニュー」と記載。</td><td><span class="tag-md">中</span></td></tr>
+          <tr><td>アクセス・設備</td><td>JR水道橋徒歩：1分（食べログPR）／2分（食べログ基本）／3分（公式）／約5分（ホットペッパー・じゃらん）。三田線出口：A2（食べログ・ホットペッパー）とA5（ぐるなび）。ホットペッパーはWi-Fiなし・ソファーなし、食べログは無料Wi-Fiあり・ソファー席あり。</td><td><span class="tag-md">中</span></td></tr>
+          <tr><td>Instagram限定情報</td><td>1周年イベント（2027/1/9〜22のうち期間中8日間予定）、冬季限定「生搾りモンブラン」、12月のカレーは、公式サイトと確認したグルメサイトに見当たりません。</td><td><span class="tag-md">中</span></td></tr>
+          <tr><td>L.O.の書き方</td><td>グルメサイトは料理L.O.22:00／ドリンクL.O.22:30。Instagramキャプション定型は「L.O.22:30」のみで、料理L.O.との区別がありません。プロフィールはOpen 11:00／Close 23:00のみ。</td><td><span class="tag-lo">低</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="s7">
+    <h2>掲載内容チェック</h2>
+    <p>参照ガイド（gourmet_listing_check_guide_2026-11-21.md）に沿って、2026年12月26日時点の各公開ページと公式Instagramを点検しました。</p>
+    <div class="callout warning">
+      <strong>前提・検証範囲：</strong>食べログの「特長ワード」入力欄そのものは公開ページに表示されないため、実際の登録語句は確認できません。公開ページからは登録可否や検索順位への影響は検証できません。下記は公開情報から確認できる「問題となり得る点」と、管理画面での確認事項です。
+    </div>
+    <div class="table-wrap">
+      <table class="check">
+        <thead>
+          <tr><th>媒体</th><th>項目</th><th>現在の表記</th><th>問題となり得る理由</th><th>修正案</th><th>重要度</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>FOOD STADIUM／公式・HP・ぐるなび・食べログ・ヒトサラ・じゃらん・Instagram</td>
+            <td>12/31営業時間</td>
+            <td>施設告知「29:00閉店（L.O.28:00/28:30）」 vs 公式・HP・ぐるなび「翌2時（26:00）まで」／食べログ・ヒトサラ・じゃらん・Instagramは記載なし</td>
+            <td>大晦日まで5日。閉店時間が3時間食い違ったまま。年越し来店の案内違いやクレームにつながり得る</td>
+            <td>施設側と最終営業時間を確定し、公式・全グルメサイト・Googleマップ・Instagramを同日に揃える</td>
+            <td><span class="tag-hi">高</span></td>
+          </tr>
+          <tr>
+            <td>ホットペッパー</td>
+            <td>コース説明</td>
+            <td>「【オープン記念】パーティープラン…」の説明に「食べログ限定オープン記念価格…」</td>
+            <td>他媒体名と「限定」が残っており、ガイドが挙げる実態のない限定や媒体誤記に当たるおそれ</td>
+            <td>ホットペッパー向けの文面に書き換え、価格・期限・条件を食べログと揃える</td>
+            <td><span class="tag-hi">高</span></td>
+          </tr>
+          <tr>
+            <td>公式／ホットペッパー／食べログ</td>
+            <td>価格・席数</td>
+            <td>3種カレー：公式1,800円／HP2,100円／食べログ1,400円〜。席数：専用24席／HP専用22席／食べログ480席（専用24席）</td>
+            <td>基本の価格・席数が複数週にわたり不一致。来店前の期待とずれる</td>
+            <td>現行の税込価格を確定して全媒体を同日更新。席数は「専用カウンター24席（フードコート共用約480席）」など実態に合わせて統一</td>
+            <td><span class="tag-hi">高</span></td>
+          </tr>
+          <tr>
+            <td>食べログ／ホットペッパー</td>
+            <td>コース名・期限</td>
+            <td>「オープン記念」パーティプラン 6,000円→5,500円。食べログは「2026年12月末まで」。ホットペッパーのコース一覧では期限の明記を確認できず</td>
+            <td>開業1周年（12/9）後も「オープン記念」のまま。食べログの期限まで5日。期限後も残ると実態のない限定に見えるおそれ</td>
+            <td>継続するなら名称と期限を更新し、終了するなら12月末で掲載を切り替える</td>
+            <td><span class="tag-md">中</span></td>
+          </tr>
+          <tr>
+            <td>Instagram／公式／食べログ／HP</td>
+            <td>スノーシェイブ</td>
+            <td>プロフィールは「スノー・シェイブ」。12/8投稿の定型文は「スノーシェイブ(夏季限定)」。公式1,400円、食べログ・HP1,200円。公式はマストメニューと記載</td>
+            <td>冬季に出していないなら、提供中と読める掲載が期待外れになる。価格も200円違う</td>
+            <td>冬季提供の有無を確認し、休止中なら「夏季限定・休止中」と書き、冬季の「生搾りモンブラン」を案内する。価格も揃える</td>
+            <td><span class="tag-md">中</span></td>
+          </tr>
+          <tr>
+            <td>ホットペッパー／食べログ／ぐるなび</td>
+            <td>飲み放題・設備・アクセス</td>
+            <td>HP店舗情報「飲み放題なし」vs コース「フリードリンク30種/2時間制」。Wi-Fi・ソファー、徒歩分数（1〜5分）、出口（A2/A5）が不一致</td>
+            <td>飲み放題や設備の条件、駅出口の案内が媒体で違う</td>
+            <td>実態を確認し、飲み放題・設備・アクセス表記を揃える</td>
+            <td><span class="tag-md">中</span></td>
+          </tr>
+          <tr>
+            <td>公式サイト／グルメサイト</td>
+            <td>季節メニュー・1周年</td>
+            <td>Instagramは12月カレー（赤米使用の告知あり）、生搾りモンブラン、1周年イベント（2027/1/9〜22）を投稿。公式サイトと確認したグルメサイトには見当たらない。食べログの新規口コミも、当日の二種盛りがホームページに見当たらなかったと記載</td>
+            <td>来店前に最新メニューやイベントを確認できない</td>
+            <td>提供中の12月メニュー、冬季デザート、1周年イベントの実施日を公式と各媒体に反映する</td>
+            <td><span class="tag-md">中</span></td>
+          </tr>
+          <tr>
+            <td>食べログ（管理画面要確認）</td>
+            <td>特長ワード・PR文</td>
+            <td>公開ジャンル：カレー、バル／最寄駅：水道橋駅。特長ワード欄は非公開。PR文に「水道橋徒歩１分」</td>
+            <td>ガイドの指摘例では「ワイン」「テラス」等が特長ワードとして表示対象外とされた。ジャンル・駅名・エリアと重なる語、1枠複数語、根拠のない最上級は不適切となり得る。徒歩1分は基本情報の徒歩2分とも違う</td>
+            <td>管理画面で特長ワードを確認し、表示対象外や重複があれば、実態に合う短い語（例：スパイスカレー、駅近、ライブ前）を検討する。登録可否と順位効果は公開ページからは検証できない</td>
+            <td><span class="tag-md">中</span></td>
+          </tr>
+          <tr>
+            <td>Instagram</td>
+            <td>営業時間・L.O.</td>
+            <td>プロフィールは Open 11:00／Close 23:00。キャプション定型は「毎日：11:00〜23:00（L.O.22:30）」。12/31延長の記載なし</td>
+            <td>料理L.O.22:00が書かれておらず、22時以降のフード提供終了とずれるおそれ。年末の延長も分からない</td>
+            <td>「料理L.O.22:00／ドリンクL.O.22:30」と、確定した12/31営業時間を追記する</td>
+            <td><span class="tag-lo">低</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="s8">
+    <h2>X上の言及</h2>
+    <p><strong>両期間の要点：</strong>2026年12月26日09:11〜09:14 JSTに、Xコネクタの search_posts_all（リポスト除外を基本、長文本文を含む）で確認しました。前回（2026/12/19）の採用38件を引き継いでいます。新着確認の起点は前回実行日の7日前、2026-12-12T00:00:00Zです。この期間にMARUGO Sとして新規採用できる投稿は0件でした。読めた関連候補は、2026/12/12のリポスト1件（@blueplateseiran が @maimai_bjj の2月のカレー巡りを再掲）と、後楽園ホール告知に出るプロレスラー名「マルゴ・バルボア」3件です。前者はリポストかつ既存の同一来店記録の再掲、後者は店舗と無関係のため除外しました。1年境界は 2025-12-26T00:00:00Z に移り、採用済みの2件を直近1年から「それより前」へ移しました。移動したのは 2025/12/25 の @frt_ikbkr（ https://x.com/frt_ikbkr/status/2004029147014955446 ）と、2025/12/21 の @koota_mhh_48（ https://x.com/koota_mhh_48/status/2002618474078908696 ）です。結果、直近1年（2025-12-26T00:00:00Z以上、実読は2026-12-26T00:10:56Z頃まで）は採用29件（一般客の実体験16、公式1、紹介や単なる言及12）、それより前（2025-12-26T00:00:00Z未満）は採用9件（実体験4、広告・PR 3、紹介や単なる言及2）です。採用合計は38件のままです。</p>
+    <p><strong>7観点のまとめ：</strong>直近1年の実体験は、スパイスカレー、味変調味料、カルダモンレモンサワー、ハイボール、白ワインと合うスパイスつまみなど、料理・飲料への好意が中心です。接客と提供の速さ、予約の体験は、X上では直接の言及がありません。席・環境は、大画面での観戦やフードコートでのシェアが好意的に書かれる一方、待ち合わせの目印としての言及が多く、来店したとは限りません。価格は好意0件で、「値段はともかくおいしい」という留保が1件あります。利用場面はライブ・観戦の前後、はしご酒、ランチ、スイーツ休憩です。それより前は、開業前後の告知に加え、境界移動した12月下旬の実食2件が入り、イベント日の混雑と2種・3種カレーの実食が加わりました。</p>
+    <p><strong>反例：</strong>温度の批判として「カレーがぬるい」（2026/07/12投稿、7/11訪問）があります。好みの差として「スパイスカレーはハマらなかった」（2026/01/26）があります。価格の留保として「値段はともかくおいしい！」（2026/06/26）があります。混雑の留保だった「普段の平日より何倍も混んでる」（2025/12/25）は、今回それより前の期間へ移りました。食べログの土曜夕方テイクアウト30分待ちはグルメサイト側の口コミであり、Xの件数には入れていません。</p>
+    <p><strong>主要な出典：</strong></p>
+    <ul class="x-url-list">
+      <li>温度への批判（2026/07/12投稿・一般客）：カレーがぬるい <a href="https://x.com/spicezuki/status/2076234183186493775"> https://x.com/spicezuki/status/2076234183186493775 </a></li>
+      <li>価格への留保（2026/06/26投稿・一般客）：「値段はともかくおいしい！」 <a href="https://x.com/raipon94/status/2070411023144878478"> https://x.com/raipon94/status/2070411023144878478 </a></li>
+      <li>好みの分かれ目（2026/01/26投稿・一般客）：肉は美味しいがスパイスカレーは好みに合わず <a href="https://x.com/mukio86/status/2015628094120624405"> https://x.com/mukio86/status/2015628094120624405 </a></li>
+      <li>ドリンクとライブ前後（2026/01/18投稿・一般客）：カルダモンレモンサワーとカレー <a href="https://x.com/arakihisako/status/2012880170479394867"> https://x.com/arakihisako/status/2012880170479394867 </a></li>
+      <li>境界移動・混雑の留保（2025/12/25投稿・一般客）：3種カレーと味変調味料 <a href="https://x.com/frt_ikbkr/status/2004029147014955446"> https://x.com/frt_ikbkr/status/2004029147014955446 </a></li>
+      <li>境界移動・実食（2025/12/21投稿・一般客）：スパイスカレー2種、FOOD STADIUM TOKYO <a href="https://x.com/koota_mhh_48/status/2002618474078908696"> https://x.com/koota_mhh_48/status/2002618474078908696 </a></li>
+      <li>直近の言及（2026/11/28投稿・言及）：イルミ観光でマルゴ エスのスパイスカレーを食べたい <a href="https://x.com/2020m0107s/status/2126520205287547073"> https://x.com/2020m0107s/status/2126520205287547073 </a></li>
+    </ul>
+
+    <h3>調査条件・件数・バイアス</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>検索日時・方法</td><td>2026年12月26日 09:11〜09:14 JST。Xコネクタ search_posts_all（全期間アーカイブ）。有料APIは使っていません。既知投稿は get_posts_by_ids で本文を再確認しました。</td></tr>
+          <tr><td>実行クエリ</td><td>前回の6系統を踏襲：①「マルゴエス」「マルゴ エス」 ②「MARUGO S」「MARUGO:S」「marugos」「marugo_s」と東京ドーム・水道橋・後楽園・FOOD STADIUM・カレー・ワイン等 ③「マルゴS」「マルゴ S」と共起語 ④公式URL・Instagram ID・食べログID・ホットペッパーID ⑤FOOD STADIUM／フードスタジアム／フードスタヂアムとマルゴ ⑥「MARUGO-S」「#MARUGOS」「#マルゴエス」。補足で、リポストを含む「マルゴエス」、単独の「マルゴ」＋水道橋等、施設公式アカウントも確認しました。</td></tr>
+          <tr><td>対象期間と実読期間</td><td>直近1年の対象は 2025-12-26T00:00:00Z 以上 2026-12-27T00:00:00Z 未満。end_time はX側で 2026-12-26T00:10:56Z 前後に調整されました。それより前は 2025-12-26T00:00:00Z 未満。新着確認は 2026-12-12T00:00:00Z 以降。境界確認は 2025-12-19T00:00:00Z 以上 2025-12-26T00:00:00Z 未満。</td></tr>
+          <tr><td>読込・採用・除外</td><td>引き継ぎ後の累計：直近1年は読込35・採用29・除外6（前回から引き継いだ除外2件に、今回の新着除外4件を加算）。それより前は読込13・採用9・除外4。今回の新着窓で読んだ候補4件はすべて除外（リポスト再掲1、無関係のプロレスラー名3）。新規採用0。境界を越えて移した採用は2件。除外側の境界移動は0件。</td></tr>
+          <tr><td>除外基準・偏り・未確認</td><td>他系列店、同名の地下足袋ブランド、プロレスラー名、リポスト、同一人物の同一来店の再掲を除外。鍵垢・削除投稿、画像や外部リンク先、スレッド全体は未確認です。検索は同じ条件でも件数が揺れることがあり、2026-11-20開始の一部クエリでは既知の11/28投稿が返りませんでした。開始を11/15または11/1にすると既知投稿が返ったため、新着0件は「検索で見つからなかった」であり、投稿が存在しないことの証明ではありません。店舗公式のXアカウントは確認できていません。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>直近1年（2025/12/26〜2026/12/26 UTC）の7観点</h3>
+    <p>採用29件（実体験16件）を整理します。件数が限られるため、全体の満足度には広げません。前回の直近1年から、2025/12/21と2025/12/25の実体験2件が外れています。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>観点</th><th>好意的</th><th>批判的・留保（反例）</th><th>中立・情報不足</th></tr></thead>
+        <tbody>
+          <tr><td>1. 料理・飲料</td><td>スパイスカレー（食べやすい、絶品、王道、味変が楽しい）、カルダモンレモンサワー、ジントニック、モスコミュール、白ワインと合うスパイスつまみ、スノーシェイブ</td><td>「カレーがぬるい」（2026/07/11訪問）。「スパイスカレーはハマらなかった」（2026/01/26）</td><td>写真やメニュー名だけの投稿あり。12月の生搾りモンブランや12月カレーの実食投稿は、今回の新着でも0件</td></tr>
+          <tr><td>2. 接客</td><td>0件</td><td>0件</td><td>言及なし。接客は食べログ・ホットペッパー側でのみ確認</td></tr>
+          <tr><td>3. 提供の速さ</td><td>0件</td><td>0件</td><td>言及なし。食べログの30分待ちはXでは出ていない</td></tr>
+          <tr><td>4. 席・環境</td><td>大画面での観戦、他店とのシェア、専用席を混雑時の避難所として紹介するブログ告知</td><td>直近1年に残る混雑の直接描写は少ない。前回ここにあった2025/12/25の「何倍も混んでる」は、それより前へ移動</td><td>待ち合わせ目印としての言及が複数。来店・注文したかは本文から分からない</td></tr>
+          <tr><td>5. 価格</td><td>0件</td><td>「値段はともかくおいしい！」を繰り返す投稿（2026/06/26）</td><td>具体的な金額の言及は0件</td></tr>
+          <tr><td>6. 予約</td><td>0件</td><td>0件</td><td>予約体験の言及は0件</td></tr>
+          <tr><td>7. 利用場面</td><td>ライブ前後、はしご酒、ランチ、かき氷休憩、イルミ観光での食事希望</td><td>イベント時の混雑を避ける必要は、移動した開業直後の投稿側に多く残る</td><td>2026/11/25〜11/28は待ち合わせ3件と「食べたい」1件。11/17以降の新しい実食投稿は、今回も確認できず</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Xの過去比較（それより前：2025/12/26 UTC未満）</h3>
+    <p>この期間の採用は9件です。内訳は一般客の実体験4、広告・PR 3、紹介や単なる言及2です。前回の7件に、境界を越えた実体験2件が加わりました。</p>
+    <ul>
+      <li>料理・飲料：開業直後の「2種盛りが本格的で美味しかった」（2025/12/17）、2種カレーの実食（2025/12/21）、3種カレーと味変調味料3種が楽しい（2025/12/25）。</li>
+      <li>接客・提供の速さ・価格・予約：この期間も直接の言及は0件です。</li>
+      <li>席・環境：「土日はイベントで激混みだから平日に来訪」「通し営業」（2025/12/17）。2025/12/25は「普段の平日より何倍も混んでる」。</li>
+      <li>利用場面：平日ランチ、新店の確認、イベント日の昼食。</li>
+      <li>新旧の違い：開業前後はプレスリリースと新店告知が中心でした。その後の直近1年には、ライブ前後、はしご酒、ドリンクの実体験が積み上がっています。2026年秋以降は実食より待ち合わせの言及が目立ち、2026/12/12以降の新規実食は見つかっていません。</li>
+      <li>公式・媒体訴求とのずれ：公式やグルメサイトはワインバーとパーティープランを前面に出しますが、Xの実体験ではスパイスカレー、カルダモンレモンサワー、ハイボール、フードコートでのシェアが具体的です。2026年の12/31延長（施設告知29:00）を伝えるX投稿は、今回の検索では見つかっていません。2025/12/29の施設公式投稿は、前年の翌2:00延長の案内です。</li>
+    </ul>
+
+    <h3>現場で確かめるべき改善仮説と確かめ方・発信文例</h3>
+    <ul>
+      <li>仮説1（温度）：「ぬるい」は1件ですが、カレーの中心的な不満です。確かめ方：提供直前の品温を時間帯別に記録し、器の温めと待ち時間を見る。</li>
+      <li>仮説2（待ち合わせ客）：店前が待ち合わせの目印になっている一方、注文したかは分かりません。確かめ方：イベント日に、ドリンク単品やテイクアウトの声かけ前後で注文数を比べる。</li>
+      <li>仮説3（季節メニューの見つけやすさ）：食べログの12月訪問口コミは、当日の二種盛りがホームページに見当たらなかったと書いています。確かめ方：公式とグルメサイトに12月メニューがあるかを週次で確認する。</li>
+    </ul>
+    <p>発信文例（公式Instagram／施設連携向け。12/31の時刻は確定後に入れる）：「東京ドームのイベント前後に、スパイスカレーとワインをどうぞ。冬季は生搾りモンブランもご用意しています。12月31日の営業は◯時までです。1周年記念の企画は、2027年1月9日から22日のうち、期間中の8日間を予定しています。」</p>
+    <h3>X調査v2 全採用出典一覧（直近1年29件・それより前9件）</h3>
+    <p>確認日は前回採用分が2026/12/19、境界移動2件の再確認は2026/12/26です。URLは投稿IDをそのまま使っています。</p>
+    <p><strong>【直近1年：採用29件】</strong></p>
+    <ul class="x-url-list">
+      <li>2026/11/28 JST｜紹介や単なる言及（@2020m0107s）イルミ観光でマルゴエスのスパイスカレーを食べたい <a href="https://x.com/2020m0107s/status/2126520205287547073"> https://x.com/2020m0107s/status/2126520205287547073 </a></li>
+      <li>2026/11/26 JST｜紹介や単なる言及（@topazh221）フードコート内の待ち合わせ目印（marugos） <a href="https://x.com/topazh221/status/2125813119478071703"> https://x.com/topazh221/status/2125813119478071703 </a></li>
+      <li>2026/11/26 JST｜紹介や単なる言及（@hn_t_k_y__）待ち合わせ目印（MARUGOS前） <a href="https://x.com/hn_t_k_y__/status/2125795153386639630"> https://x.com/hn_t_k_y__/status/2125795153386639630 </a></li>
+      <li>2026/11/25 JST｜紹介や単なる言及（@11ma8co）待ち合わせ目印（marugos付近の出口） <a href="https://x.com/11ma8co/status/2125481022972440615"> https://x.com/11ma8co/status/2125481022972440615 </a></li>
+      <li>2026/11/17 JST｜一般客の実体験（@teruteru07b06r）フードスタジアムのMARUGO-S利用言及 <a href="https://x.com/teruteru07b06r/status/2122588781371109790"> https://x.com/teruteru07b06r/status/2122588781371109790 </a></li>
+      <li>2026/09/23 JST｜一般客の実体験（@G16SuperStar）スパイスカレー3種の実食投稿 <a href="https://x.com/G16SuperStar/status/2102598051626135891"> https://x.com/G16SuperStar/status/2102598051626135891 </a></li>
+      <li>2026/07/30 JST｜一般客の実体験（@spacecobuta）カレーが食べやすくて美味しい <a href="https://x.com/spacecobuta/status/2082484884388585978"> https://x.com/spacecobuta/status/2082484884388585978 </a></li>
+      <li>2026/07/19 JST｜紹介や単なる言及（@rururun_4639）取引待ち合わせ目印（MARUGOS側） <a href="https://x.com/rururun_4639/status/2078745466771272099"> https://x.com/rururun_4639/status/2078745466771272099 </a></li>
+      <li>2026/07/12 JST｜一般客の実体験（@edogawaAYA_）フードコート飲みで前菜盛り合わせを調達・お酒の量が多い <a href="https://x.com/edogawaAYA_/status/2076279271111438385"> https://x.com/edogawaAYA_/status/2076279271111438385 </a></li>
+      <li>2026/07/12 JST（7/11訪問）｜一般客の実体験（@spicezuki）キーマ＆バターチキン。スパイスやディップは良いがカレーがぬるい（反例） <a href="https://x.com/spicezuki/status/2076234183186493775"> https://x.com/spicezuki/status/2076234183186493775 </a></li>
+      <li>2026/06/28 JST｜紹介や単なる言及（@nenechan6888）フースタ2周年企画でMARUGO Sが気になる <a href="https://x.com/nenechan6888/status/2071231150308376854"> https://x.com/nenechan6888/status/2071231150308376854 </a></li>
+      <li>2026/06/26 JST｜一般客の実体験（@raipon94）ライブ前にハイボールとラムのスパイスソテー。「値段はともかくおいしい！」（価格留保） <a href="https://x.com/raipon94/status/2070411023144878478"> https://x.com/raipon94/status/2070411023144878478 </a></li>
+      <li>2026/04/29 JST｜一般客の実体験（@edogawaAYA_）東京ドームはしご酒。山椒・ガーリックのスパイス味が白ワインとよく合う <a href="https://x.com/edogawaAYA_/status/2049404415296364983"> https://x.com/edogawaAYA_/status/2049404415296364983 </a></li>
+      <li>2026/04/29 JST｜一般客の実体験（@raipon94）はしご酒1軒目で手羽元のクランチースパイス＆ハイボール <a href="https://x.com/raipon94/status/2049319430015119427"> https://x.com/raipon94/status/2049319430015119427 </a></li>
+      <li>2026/04/05 JST｜一般客の実体験（@hotate0708）ジントニックと限界突破生姜のモスコミュールが高評価 <a href="https://x.com/hotate0708/status/2040792690997256688"> https://x.com/hotate0708/status/2040792690997256688 </a></li>
+      <li>2026/03/22 JST｜紹介や単なる言及（@reiwafk0509）東京ドームのMARUGO Sは身体に良さそうなカレー <a href="https://x.com/reiwafk0509/status/2035582328190476503"> https://x.com/reiwafk0509/status/2035582328190476503 </a></li>
+      <li>2026/03/12 JST｜紹介や単なる言及（@PommeS0925）交換待ち合わせ目印（MARUGO:S近く） <a href="https://x.com/PommeS0925/status/2031976934419415405"> https://x.com/PommeS0925/status/2031976934419415405 </a></li>
+      <li>2026/02/21 JST｜紹介や単なる言及（@aoimahiroblog）専用席を「ドーム混雑時の避難所」として紹介するブログ告知 <a href="https://x.com/aoimahiroblog/status/2025110509767340536"> https://x.com/aoimahiroblog/status/2025110509767340536 </a></li>
+      <li>2026/02/13 JST｜一般客の実体験（@maimai_bjj）2種盛り＋ライス大盛り。手軽にスパイスカレーが食べられて嬉しい <a href="https://x.com/maimai_bjj/status/2022302915361427883"> https://x.com/maimai_bjj/status/2022302915361427883 </a></li>
+      <li>2026/02/10 JST｜一般客の実体験（@PAPUA46494649）3種カレーを他店料理とディナーシェア。どれも美味しい <a href="https://x.com/PAPUA46494649/status/2021200666128257120"> https://x.com/PAPUA46494649/status/2021200666128257120 </a></li>
+      <li>2026/02/01 JST｜紹介や単なる言及（@watamaru_LAB）待ち合わせ目印（MARUGOS前） <a href="https://x.com/watamaru_LAB/status/2017833363760091258"> https://x.com/watamaru_LAB/status/2017833363760091258 </a></li>
+      <li>2026/02/01 JST｜紹介や単なる言及（@7kaaaK）待ち合わせ目印（MARUGO:S） <a href="https://x.com/7kaaaK/status/2017793768112701714"> https://x.com/7kaaaK/status/2017793768112701714 </a></li>
+      <li>2026/01/26 JST｜一般客の実体験（@mukio86）3種カレー（パクチー抜き）。肉は美味しいがスパイスカレーは好みに合わず（反例） <a href="https://x.com/mukio86/status/2015628094120624405"> https://x.com/mukio86/status/2015628094120624405 </a></li>
+      <li>2026/01/18 JST｜一般客の実体験（@arakihisako）BLACKPINKライブ前後でカルダモンレモンサワー4杯＆カレー絶品 <a href="https://x.com/arakihisako/status/2012880170479394867"> https://x.com/arakihisako/status/2012880170479394867 </a></li>
+      <li>2026/01/17 JST｜一般客の実体験（@ak_factory）スパイスカレー3種の実食投稿 <a href="https://x.com/ak_factory/status/2012412740850291031"> https://x.com/ak_factory/status/2012412740850291031 </a></li>
+      <li>2026/01/13 JST｜一般客の実体験（@okalyn501）3種盛りカレー実食投稿 <a href="https://x.com/okalyn501/status/2011038468705767447"> https://x.com/okalyn501/status/2011038468705767447 </a></li>
+      <li>2025/12/31 JST｜一般客の実体験（@lee_otokage）2種盛り。王道スパイスカレーは万人受け、味変アイテムも楽しい <a href="https://x.com/lee_otokage/status/2006229537307464147"> https://x.com/lee_otokage/status/2006229537307464147 </a></li>
+      <li>2025/12/29 JST｜公式（@TokyoDomeCity_）2025年大晦日の翌2:00延長営業案内 <a href="https://x.com/TokyoDomeCity_/status/2005534252931137917"> https://x.com/TokyoDomeCity_/status/2005534252931137917 </a></li>
+      <li>2025/12/28 JST｜一般客の実体験（@News9015K）雪だるまのスノーシェイブかき氷。ピスタチオソースが美味しい <a href="https://x.com/News9015K/status/2005117996281528727"> https://x.com/News9015K/status/2005117996281528727 </a></li>
+    </ul>
+    <p><strong>【それより前（2025/12/26 UTC未満）：採用9件】</strong></p>
+    <ul class="x-url-list">
+      <li>2025/12/25 JST｜一般客の実体験（@frt_ikbkr）イベント混雑の平日昼に3種カレー。味変調味料3種が楽しい。今回、直近1年から移動 <a href="https://x.com/frt_ikbkr/status/2004029147014955446"> https://x.com/frt_ikbkr/status/2004029147014955446 </a></li>
+      <li>2025/12/21 JST｜一般客の実体験（@koota_mhh_48）スパイスカレー2種実食投稿。FOOD STADIUM TOKYO。今回、直近1年から移動 <a href="https://x.com/koota_mhh_48/status/2002618474078908696"> https://x.com/koota_mhh_48/status/2002618474078908696 </a></li>
+      <li>2025/12/17 JST｜一般客の実体験（@momo_suke5）2種盛り。土日激混みのため平日来訪、本格的で美味しく通し営業が嬉しい <a href="https://x.com/momo_suke5/status/2001152166388777026"> https://x.com/momo_suke5/status/2001152166388777026 </a></li>
+      <li>2025/12/12 JST｜一般客の実体験（@igapoco）開業3日目の訪問投稿 <a href="https://x.com/igapoco/status/1999373196362154480"> https://x.com/igapoco/status/1999373196362154480 </a></li>
+      <li>2025/12/09 JST｜紹介や単なる言及（@takumakuma0206）本日オープン速報 <a href="https://x.com/takumakuma0206/status/1998243524069015946"> https://x.com/takumakuma0206/status/1998243524069015946 </a></li>
+      <li>2025/12/09 JST｜紹介や単なる言及（@shokusaijp_TMGP）新店情報（住所・施設名明記） <a href="https://x.com/shokusaijp_TMGP/status/1998178349039186092"> https://x.com/shokusaijp_TMGP/status/1998178349039186092 </a></li>
+      <li>2025/12/04 JST｜広告・PR（@newscastjp）＠Press 12/9オープン告知リリース <a href="https://x.com/newscastjp/status/1996414762658439672"> https://x.com/newscastjp/status/1996414762658439672 </a></li>
+      <li>2025/12/01 JST｜広告・PR（@Desiree45321635）オープン告知のPR転載投稿 <a href="https://x.com/Desiree45321635/status/1995221355520802932"> https://x.com/Desiree45321635/status/1995221355520802932 </a></li>
+      <li>2025/11/30 JST｜広告・PR（@newscastjp）＠Press 開業初回プレスリリース <a href="https://x.com/newscastjp/status/1995059837051572677"> https://x.com/newscastjp/status/1995059837051572677 </a></li>
+    </ul>
+    <p>今回除外した新着候補：リポスト <a href="https://x.com/blueplateseiran/status/2131584825958265150"> https://x.com/blueplateseiran/status/2131584825958265150 </a>（2026/12/12、既存のカレー巡り再掲）。無関係のプロレス告知3件は店舗言及ではないため一覧から外しています。</p>
+  </section>
+  <section id="s9">
+    <h2>公式Instagramの状況</h2>
+    <p>対象アカウント：<a href="https://www.instagram.com/marugo_s.official/" target="_blank" rel="noopener noreferrer"> https://www.instagram.com/marugo_s.official/ </a></p>
+    <p>取得日時：2026年12月26日 09:07 JST。ログインなし。登録/ログインのポップアップを×で閉じて取得した実測値を使っています。いいね数・コメント数は、ログインなし画面では正式に取得できないため<strong>取得不可</strong>です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>項目</th><th>今回（12/26 09:07 JST）</th><th>前回（12/19）</th><th>変化・備考</th></tr></thead>
+        <tbody>
+          <tr><td>表示名</td><td>MARUGO S(マルゴエス)｜Wine Bar &amp; Spice Curry</td><td>同じ</td><td>変化なし</td></tr>
+          <tr><td>フォロワー</td><td>225</td><td>222</td><td>+3</td></tr>
+          <tr><td>フォロー中</td><td>175</td><td>172</td><td>+3</td></tr>
+          <tr><td>投稿数</td><td>21（メタデータ）</td><td>21</td><td>±0</td></tr>
+          <tr><td>直近1か月の投稿</td><td>5件（12/2、12/3、12/4、12/5、12/8）</td><td>画面は取得不可。参考として12/12時点は直近1か月5件</td><td>12/8以降の新規投稿なし</td></tr>
+          <tr><td>最終投稿日</td><td>2026-12-08</td><td>グリッド未取得。参考：12/9ではなく一覧上の最新は12/8の生搾りモンブラン</td><td>12/26時点で最終投稿から18日</td></tr>
+          <tr><td>写真／リール</td><td>直近12件はすべて写真（/p/）。リール0件。ピン留め印なし</td><td>取得不可（参考：以前の確認ではグリッド12件すべて写真）</td><td>リールは見えていない</td></tr>
+          <tr><td>ハイライト</td><td>ログインなし表示では0件（ハイライト行なし）</td><td>取得不可</td><td>—</td></tr>
+          <tr><td>プロフィールリンク</td><td>https://marugo-s.com/s/ および Facebook</td><td>取得不可</td><td>公式サイトへ誘導あり</td></tr>
+          <tr><td>いいね・コメント</td><td>取得不可</td><td>取得不可</td><td>ログインなしでは正式取得不可</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>プロフィール文：</strong>🌿スパイス×ワイン🍷で大人のひと時を🥂 ／ ✨2025年12月9日OPEN✨ ／ 🍛スパイスカレー全3種🍛 ／ 🧊スノー・シェイブ🧊 ／ 🦪生牡蠣2種🦪 ／ 🍷グラスワイン全10種🍷 ／ 🍾ボトルワイン約50本🍾 ／ 🍵抹茶白玉ラテ🍵 ／ Open 11:00／Close 23:00</p>
+    <p><strong>最新投稿のポイント：</strong>最新は <a href="https://www.instagram.com/p/DgtfpQFBISj/"> https://www.instagram.com/p/DgtfpQFBISj/ </a>（2026-12-08、写真単枚）で、冬季限定デザート「生搾りモンブラン」の開始です。この投稿の定型文だけ、スノーシェイブに「(夏季限定)」とあります。その前の <a href="https://www.instagram.com/p/Dgl6zRvJGuR/"> https://www.instagram.com/p/Dgl6zRvJGuR/ </a>（2026-12-05）は1周年の挨拶で、2026年12月9日に1周年、2027年1月9日（土）〜22日（金）に記念イベントを予定し、東京ドームのイベント日は混雑が見込まれるため期間中8日間限定の予定、としています。12/2〜12/4は12月のカレー（黒胡椒薫るWAGYUカレー＋300円、岩手のきのこカレー、マスタード風味のシーフードカレー。いずれも赤米使用の告知）です。直近5件は場所タグ「FOOD STADIUM TOKYO」、ラベル「AI content」があります。</p>
+    <p>キャプション定型の店舗情報（12/2〜4および12/8）：アクセスは東京ドームシティ 黄色いビル FOOD STADIUM TOKYO 内、最寄りは水道橋駅／後楽園駅／春日駅。営業時間は毎日 11:00〜23:00（L.O.22:30）。ジャンルはワインバル／スパイス料理／生牡蠣／デザート／カフェ。</p>
+
+    <h3>グルメサイトとの食い違い</h3>
+    <ul>
+      <li>プロフィールは Open 11:00／Close 23:00 のみで、料理L.O.22:00／ドリンクL.O.22:30がありません。キャプションは L.O.22:30 までで、料理とドリンクを分けていません。</li>
+      <li>12/31延長は、プロフィールにもキャプション定型にもありません。施設告知の29:00とも、公式サイトの翌2時とも照合できません。</li>
+      <li>プロフィールにはスノー・シェイブが季節注記なしで残っています。12/8投稿では夏季限定です。冬季の生搾りモンブランはプロフィールにありません。</li>
+      <li>1周年イベントと12月カレーはInstagramにあり、公式サイトと確認したグルメサイトには見当たりません。</li>
+      <li>12月カレーの告知は赤米使用です。食べログの通常メニュー注記は「ご飯はジャポニカ米を使用」です。季節メニューと通常メニューの違いか、更新漏れかは公開情報だけでは断定しません。</li>
+    </ul>
+    <h3>改善提案（Instagram）</h3>
+    <ul>
+      <li>最終投稿が12/8で、1周年当日（12/9）以降の投稿が見えません。年末営業、確定した12/31時間、1月の記念イベント日程を投稿する。</li>
+      <li>プロフィールのスノー・シェイブに夏季限定または休止を書き、生搾りモンブランと料理L.O.を追記する。</li>
+      <li>直近12件にリールがないため、カレーやモンブランの短い動画を検討する。ハイライト行はログインなしでは見えないため、年末営業やメニューのハイライト有無は画面上0件として扱います。</li>
+    </ul>
+  </section>
+
+  <section id="s10">
+    <h2>強みと課題</h2>
+    <div class="sub-grid">
+      <div class="mini-card">
+        <strong>強み</strong>
+        <ul>
+          <li>スパイスカレー3種と、イベント前に使える立地。今回の食べログ新規口コミ（3.7）も、イベント前の昼食として良かったと書いています。</li>
+          <li>ホットペッパーの既存口コミでは、席を予約できる安心感とスタッフの感じの良さが評価されています。</li>
+          <li>Instagramのフォロワーは222から225へ増えました。12月上旬には季節メニューと1周年の告知があります。</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <strong>課題</strong>
+        <ul>
+          <li>12/31営業時間の3時間差が、大晦日5日前も残っています。</li>
+          <li>食べログ保存は405人で横ばい。連続増加は止まりました。</li>
+          <li>ホットペッパーの「食べログ限定」、3種カレー価格、席数の不一致が未修正です。</li>
+          <li>Instagramは12/8以降投稿がなく、季節メニューが他媒体に出ていません。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="s11">
+    <h2>改善提案</h2>
+    <h3>今週すぐ着手したいこと（優先順）</h3>
+    <ol>
+      <li>12/31の閉店時刻を施設告知（29:00）と店舗側（翌2時）のどちらにするか確定し、公式・食べログ・ホットペッパー・ぐるなび・ヒトサラ・じゃらん・Instagramを揃える。大晦日まで5日です。</li>
+      <li>ホットペッパーの「食べログ限定オープン記念価格」を直し、食べログの「2026年12月末まで」と合わせて、期限後の扱いを決める。</li>
+      <li>3種カレー価格と専用席数を実態に合わせて統一する。あわせて、12月カレー・生搾りモンブラン・1周年イベントを公式サイトへ載せる。</li>
+    </ol>
+    <h3>運営・発信面（中長期）</h3>
+    <ul>
+      <li>前回の食べログ2.0にある、土曜夕方テイクアウトの30分超待ちについて、混雑時の目安時間の案内を確認する。</li>
+      <li>Xの「カレーがぬるい」について、提供温度を時間帯別に見る。</li>
+      <li>ホットペッパー口コミは3件で、評点表示まであと2件です。表示条件はページ上「5件以上」です。</li>
+      <li>食べログの特長ワードは管理画面で確認する。公開ページからは登録可否や検索順位への影響は検証できません。</li>
+    </ul>
+  </section>
+
+  <section id="s12">
+    <h2>取得不可・要確認・主な出典</h2>
+    <ul>
+      <li>取得不可：Googleマップの最新評点・口コミ数。Instagramのいいね数・コメント数（ログインなしでは正式取得不可）。食べログの特長ワード登録内容（管理画面のみ）。</li>
+      <li>要確認：12/31の正しい閉店時間（29:00か26:00か）、3種カレーの現行税込価格（1,800円か2,100円か）、スノーシェイブの冬季提供有無、12月カレーの米（赤米かジャポニカ米か）。</li>
+      <li>X：鍵垢・削除投稿・画像内の文字は未確認。検索結果の揺れがあるため、新着0件は未検出という意味です。</li>
+    </ul>
+    <h3>主な出典（2026年12月26日 JST 確認）</h3>
+    <ul>
+      <li>食べログ 店舗トップ・口コミ・評価平均：<a href="https://tabelog.com/tokyo/A1310/A131003/13316863/"> https://tabelog.com/tokyo/A1310/A131003/13316863/ </a></li>
+      <li>ホットペッパーグルメ：<a href="https://www.hotpepper.jp/strJ004536515/"> https://www.hotpepper.jp/strJ004536515/ </a></li>
+      <li>楽天ぐるなび：<a href="https://r.gnavi.co.jp/c2y21fn50000/"> https://r.gnavi.co.jp/c2y21fn50000/ </a></li>
+      <li>ヒトサラ：<a href="https://hitosara.com/0031753380/"> https://hitosara.com/0031753380/ </a></li>
+      <li>じゃらんnet：<a href="https://www.jalan.net/gourmet/grm_foomoojH000795059/"> https://www.jalan.net/gourmet/grm_foomoojH000795059/ </a></li>
+      <li>MARUGO S 公式サイト：<a href="https://marugo-s.com/s/"> https://marugo-s.com/s/ </a></li>
+      <li>FOOD STADIUM TOKYO 12/31告知：<a href="https://www.tokyo-dome.co.jp/foodstadium/notice/20261204140000"> https://www.tokyo-dome.co.jp/foodstadium/notice/20261204140000 </a></li>
+      <li>公式Instagram：<a href="https://www.instagram.com/marugo_s.official/"> https://www.instagram.com/marugo_s.official/ </a></li>
+      <li>X調査v2状態ファイル：/workspace/x-research-v2/marugo-s/state.json（採用38件の個別URLは第8章）</li>
+    </ul>
+  </section>
+
+</div>
+</body>
+</html>
