@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://hocbnifuactbvmyjraxy.supabase.co; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; connect-src 'self' https://hocbnifuactbvmyjraxy.supabase.co https://accounts.google.com/gsi/; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src https://accounts.google.com/gsi/">
 <meta name="referrer" content="no-referrer">
 <title>Journal Report</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,6 +41,8 @@
 <script src="../sales-source-notice.js?v=20260911"></script>
 <script src="journal-ai-privacy.js?v=20260911-shared-store-1"></script>
 <script src="journal-ai-client.js?v=20261117-sol-timeout-1"></script>
+<!-- Google Identity Services（IDトークン取得）。テスト時はループバックでモックに差し替え・遮断する -->
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
   :root {
     /* ===== Classical design system — light (default) ===== */
@@ -1845,13 +1847,80 @@
 </nav>
 
 <section id="authCard" hidden class="card" style="max-width:1232px;margin:var(--space-4) auto 0;width:calc(100% - 48px);">
-  <label for="tokenInput" style="font-size:12.5px; font-weight:600; display:block;">レポートはクラウドへ必ず保存します。管理トークンで接続してください（またはLINEの最新リンクから開いてください）</label>
-  <div style="display:flex; gap:8px; flex-wrap:wrap;">
-    <input id="tokenInput" type="password" placeholder="ADMIN_DASHBOARD_TOKEN" autocomplete="off" class="input" style="flex:1; min-width:220px;">
-    <button class="btn-primary" id="saveTokenBtn" type="button" style="padding:8px 16px; cursor:pointer;">接続</button>
+  <!-- ===== 2段階ログイン: 1) Googleでログイン → 2) 管理トークン ===== -->
+  <div id="googleLoginStage">
+    <label style="font-size:12.5px; font-weight:600; display:block;">レポートはクラウドへ必ず保存します。まず Google でログインし、続けて管理トークンで接続してください。</label>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+      <div id="googleSignInContainer"></div>
+      <button class="btn-primary" id="googleSignInBtn" type="button" style="padding:8px 16px; cursor:pointer;">Googleでログイン</button>
+    </div>
+    <div id="googleLoginMsg" style="font-size:12px; color:#e5484d; margin-top:6px;"></div>
   </div>
-  <div id="authMsg" style="font-size:12px; color:#e5484d;"></div>
+
+  <div id="adminTokenStage" hidden style="margin-top:4px;">
+    <div style="font-size:12.5px; font-weight:600;">Googleログイン済み: <span id="googleAccountEmail" style="font-weight:700;"></span></div>
+    <label for="googleAdminTokenInput" style="font-size:12.5px; font-weight:600; display:block; margin-top:8px;">管理トークンを入力して接続してください</label>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+      <input id="googleAdminTokenInput" type="password" placeholder="ADMIN_DASHBOARD_TOKEN" autocomplete="off" class="input" style="flex:1; min-width:220px;">
+      <button class="btn-primary" id="googleAdminSubmitBtn" type="button" style="padding:8px 16px; cursor:pointer;">接続</button>
+    </div>
+    <label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-top:8px; cursor:pointer;">
+      <input id="rememberAdminTokenCheck" type="checkbox"><span>この端末に保存（次回自動入力）</span>
+    </label>
+    <div id="googleSessionMsg" style="font-size:12px; color:#e5484d; margin-top:6px;"></div>
+  </div>
+
+  <!-- 既存の生トークン直接入力（予備動線）。要素ID・挙動は維持する -->
+  <details id="rawTokenFallback" style="margin-top:12px;">
+    <summary style="font-size:12px; cursor:pointer; color:var(--muted,#667085);">管理トークンで直接接続（予備・LINEの最新リンク）</summary>
+    <label for="tokenInput" style="font-size:12.5px; font-weight:600; display:block; margin-top:8px;">管理トークンで接続してください（またはLINEの最新リンクから開いてください）</label>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+      <input id="tokenInput" type="password" placeholder="ADMIN_DASHBOARD_TOKEN" autocomplete="off" class="input" style="flex:1; min-width:220px;">
+      <button class="btn-primary" id="saveTokenBtn" type="button" style="padding:8px 16px; cursor:pointer;">接続</button>
+    </div>
+    <div id="authMsg" style="font-size:12px; color:#e5484d;"></div>
+  </details>
 </section>
+
+<!-- ===== 管理者モーダル: 許可アドレス / アクセス履歴 ===== -->
+<div id="adminModalOverlay" hidden style="position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:9999; display:flex; align-items:flex-start; justify-content:center; padding:24px; overflow:auto;">
+  <!-- 許可アドレス -->
+  <div id="allowedEmailsModal" hidden class="card" role="dialog" aria-modal="true" aria-label="許可アドレス管理" style="max-width:760px; width:100%; max-height:calc(100vh - 48px); overflow:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div class="card-kicker" style="margin:0;">許可アドレス（管理者のみ）</div>
+      <button type="button" class="btn btn-ghost" data-admin-modal-close style="cursor:pointer;">閉じる</button>
+    </div>
+    <form id="allowedEmailForm" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:flex-end;">
+      <label style="display:flex; flex-direction:column; font-size:12px; flex:2; min-width:200px;">メールアドレス
+        <input id="allowedEmailInput" type="email" required class="input" placeholder="user@example.com" autocomplete="off">
+      </label>
+      <label style="display:flex; flex-direction:column; font-size:12px; min-width:120px;">権限
+        <select id="allowedRoleSelect" class="input"><option value="viewer">viewer</option><option value="admin">admin</option></select>
+      </label>
+      <label style="display:flex; flex-direction:column; font-size:12px; flex:2; min-width:160px;">メモ
+        <input id="allowedNoteInput" type="text" class="input" placeholder="任意" autocomplete="off">
+      </label>
+      <button type="submit" class="btn btn-primary" style="cursor:pointer;">追加</button>
+    </form>
+    <div id="allowedEmailsMsg" style="font-size:12px; margin-top:8px; min-height:16px;"></div>
+    <table style="width:100%; border-collapse:collapse; margin-top:8px; font-size:13px;">
+      <thead><tr style="text-align:left; border-bottom:1px solid var(--border,#e4e7ec);"><th style="padding:6px;">メール</th><th style="padding:6px;">権限</th><th style="padding:6px;">メモ</th><th style="padding:6px;">登録日</th><th style="padding:6px;"></th></tr></thead>
+      <tbody id="allowedEmailsBody"><tr><td class="empty" colspan="5" style="padding:10px;">読み込み中...</td></tr></tbody>
+    </table>
+  </div>
+  <!-- アクセス履歴 -->
+  <div id="accessEventsModal" hidden class="card" role="dialog" aria-modal="true" aria-label="アクセス履歴" style="max-width:860px; width:100%; max-height:calc(100vh - 48px); overflow:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <div class="card-kicker" style="margin:0;">アクセス履歴（管理者のみ・全店全件）</div>
+      <button type="button" class="btn btn-ghost" data-admin-modal-close style="cursor:pointer;">閉じる</button>
+    </div>
+    <div id="accessEventsMsg" style="font-size:12px; margin-top:8px; min-height:16px;"></div>
+    <table style="width:100%; border-collapse:collapse; margin-top:8px; font-size:13px;">
+      <thead><tr style="text-align:left; border-bottom:1px solid var(--border,#e4e7ec);"><th style="padding:6px;">日時</th><th style="padding:6px;">操作</th><th style="padding:6px;">ページ</th><th style="padding:6px;">メール / 本部</th><th style="padding:6px;">IP</th></tr></thead>
+      <tbody id="accessEventsBody"><tr><td class="empty" colspan="5" style="padding:10px;">読み込み中...</td></tr></tbody>
+    </table>
+  </div>
+</div>
 
 <div class="page-hd">
   <div class="hero-band">
@@ -2167,6 +2236,8 @@
           <a id="aiUsageBtn" class="btn btn-secondary tool-btn" href="./ai-usage.html" hidden style="text-decoration:none;text-align:center;">AI使用量（管理者）</a>
           <button id="journalTrashBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">🗑️</span>ゴミ箱・復元</button>
           <button id="crossStoreSummaryBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📊</span>店舗横断サマリー（管理者）</button>
+          <button id="allowedEmailsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📧</span>許可アドレス（管理者）</button>
+          <button id="accessEventsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📜</span>アクセス履歴（管理者）</button>
         </div>
         <button id="mainAiChatBtn" onclick="toggleAiChat()" class="btn btn-secondary btn-block tool-btn"><span class="tool-icon">💬</span>AIチャット</button>
       </div>
@@ -2677,6 +2748,12 @@ let STORE_KEY = 'bistrocavacava';
 /** null=フル管理者（店舗横断可） / 文字列=店舗スコープ（他店不可） */
 let authStoreScope = null;
 let authScopeKind = null;
+/** /auth/verify が返す journal_google セッションの役割（'admin' | 'viewer' | null） */
+let authRole = null;
+/** Google IDトークンはメモリのみ保持（永続化しない）。2段目の送信で使う */
+let googleIdTokenInMemory = null;
+/** 本部管理者（Web クライアントID。公開値） */
+const GOOGLE_WEB_CLIENT_ID = '537567343222-e7v7c3ssivbubakcu023gu7v5u55f9t4.apps.googleusercontent.com';
 
 // 予約を加味した集客構造（予約 vs 飛び込み）の利用可能期間の正本。
 // 予約取り込みを新規開始した店舗は、実データの取り込み開始月をここへ追加してからAI分析へ有効化する。
@@ -2775,6 +2852,12 @@ function updateAdminOnlyToolButtons() {
   updateCrossStoreSummaryButton();
   const aiUsageBtn = document.getElementById('aiUsageBtn');
   if (aiUsageBtn) aiUsageBtn.hidden = !isFullAdminSession();
+  // 許可アドレス / アクセス履歴 は role==='admin' のときのみ（viewerには出さない）
+  const isAdminRole = !!getAdminToken() && authRole === 'admin';
+  const allowedBtn = document.getElementById('allowedEmailsBtn');
+  if (allowedBtn) allowedBtn.hidden = !isAdminRole;
+  const eventsBtn = document.getElementById('accessEventsBtn');
+  if (eventsBtn) eventsBtn.hidden = !isAdminRole;
 }
 function updateStoreScopeBadge() {
   const badge = document.getElementById('storeScopeBadge');
@@ -2803,11 +2886,22 @@ function setAuthUiState(ok) {
   const cardEl = document.getElementById('authCard');
   if (stateEl) { stateEl.textContent = ok ? 'ログイン済み' : '未接続'; }
   if (cardEl) { cardEl.hidden = !!ok; }
+  if (!ok) {
+    // ログアウト/失効時は役割・メモリ上の Google IDトークンを破棄し、2段目UIを畳む
+    authRole = null;
+    googleIdTokenInMemory = null;
+    const adminStage = document.getElementById('adminTokenStage');
+    const googleStage = document.getElementById('googleLoginStage');
+    if (adminStage) adminStage.hidden = true;
+    if (googleStage) googleStage.hidden = false;
+    closeAdminModal();
+  }
   updateStoreScopeBadge();
 }
 async function refreshAuthScope() {
   authStoreScope = null;
   authScopeKind = null;
+  authRole = null;
   if (!getAdminToken() || !PAGES.adminApiUrl) {
     updateStoreScopeBadge();
     return null;
@@ -2827,6 +2921,7 @@ async function refreshAuthScope() {
     if (!res.ok || body.error) throw new Error(body.error || ('HTTP ' + res.status));
     authStoreScope = body.storeScope ? String(body.storeScope).trim() : null;
     authScopeKind = body.scopeKind || null;
+    authRole = body.role ? String(body.role).trim() : null;
   } catch (err) {
     console.warn('refreshAuthScope:', err);
   }
@@ -2954,6 +3049,330 @@ async function saveAdminToken() {
     if (btn) btn.disabled = false;
   }
 }
+
+// ================= Google 2段階ログイン + 管理者UI =================
+function escAdmin(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function decodeGoogleIdTokenEmail(idToken) {
+  try {
+    const part = String(idToken || '').split('.')[1] || '';
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64 + '==='.slice((b64.length + 3) % 4);
+    const json = decodeURIComponent(atob(pad).split('').map(function (c) {
+      return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+    }).join(''));
+    const payload = JSON.parse(json);
+    return String(payload.email || '');
+  } catch (_) { return ''; }
+}
+
+function showGoogleLoginStage() {
+  const googleStage = document.getElementById('googleLoginStage');
+  const adminStage = document.getElementById('adminTokenStage');
+  if (googleStage) googleStage.hidden = false;
+  if (adminStage) adminStage.hidden = true;
+}
+
+function showAdminTokenStage(email) {
+  const googleStage = document.getElementById('googleLoginStage');
+  const adminStage = document.getElementById('adminTokenStage');
+  const emailEl = document.getElementById('googleAccountEmail');
+  if (emailEl) emailEl.textContent = email || '(メール不明)';
+  if (googleStage) googleStage.hidden = true;
+  if (adminStage) adminStage.hidden = false;
+  // 保存チェック済みなら管理トークンを自動入力し、チェックも復元する
+  const input = document.getElementById('googleAdminTokenInput');
+  const check = document.getElementById('rememberAdminTokenCheck');
+  if (AUTH && AUTH.isAdminTokenRemembered && AUTH.isAdminTokenRemembered()) {
+    if (input) input.value = AUTH.readRememberedAdminToken();
+    if (check) check.checked = true;
+  } else {
+    if (check) check.checked = false;
+  }
+  if (input) input.focus();
+}
+
+function onGoogleCredential(response) {
+  const msgEl = document.getElementById('googleLoginMsg');
+  const idToken = response && response.credential ? String(response.credential) : '';
+  if (!idToken) {
+    if (msgEl) msgEl.textContent = 'Googleログインに失敗しました。';
+    return;
+  }
+  // IDトークンはメモリのみ保持（永続化しない）
+  googleIdTokenInMemory = idToken;
+  if (msgEl) msgEl.textContent = '';
+  showAdminTokenStage(decodeGoogleIdTokenEmail(idToken));
+}
+
+let googleSignInReady = false;
+function initGoogleSignIn() {
+  const msgEl = document.getElementById('googleLoginMsg');
+  try {
+    if (!(window.google && window.google.accounts && window.google.accounts.id)) {
+      // GIS が未ロード。後で再試行する（async defer のため）
+      return false;
+    }
+    if (!googleSignInReady) {
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_WEB_CLIENT_ID,
+        callback: onGoogleCredential,
+        auto_select: false,
+        ux_mode: 'popup',
+      });
+      const container = document.getElementById('googleSignInContainer');
+      if (container) {
+        try { window.google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', text: 'signin_with' }); } catch (_) {}
+      }
+      googleSignInReady = true;
+    }
+    return true;
+  } catch (err) {
+    if (msgEl) msgEl.textContent = 'Googleログインを初期化できません。';
+    console.warn('initGoogleSignIn:', err);
+    return false;
+  }
+}
+
+function triggerGoogleSignIn() {
+  const msgEl = document.getElementById('googleLoginMsg');
+  if (!initGoogleSignIn()) {
+    if (msgEl) msgEl.textContent = 'Googleログインを読み込み中です。少し待って再度お試しください。';
+    return;
+  }
+  try {
+    window.google.accounts.id.prompt();
+  } catch (err) {
+    if (msgEl) msgEl.textContent = 'Googleログインを開始できませんでした。';
+    console.warn('triggerGoogleSignIn:', err);
+  }
+}
+
+async function submitGoogleSession() {
+  const input = document.getElementById('googleAdminTokenInput');
+  const check = document.getElementById('rememberAdminTokenCheck');
+  const msgEl = document.getElementById('googleSessionMsg');
+  const btn = document.getElementById('googleAdminSubmitBtn');
+  const token = input ? input.value.trim() : '';
+  const remember = !!(check && check.checked);
+  if (msgEl) msgEl.textContent = '';
+  if (!googleIdTokenInMemory) {
+    if (msgEl) msgEl.textContent = '先に Google でログインしてください。';
+    return;
+  }
+  if (!token) {
+    if (msgEl) msgEl.textContent = '管理トークンを入力してください。';
+    return;
+  }
+  if (!AUTH || !AUTH.loginWithGoogleSession) {
+    if (msgEl) msgEl.textContent = '認証モジュールを読み込めません。';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    // 両方そろって /auth/google-session を呼ぶ（既存セッション保存へ合流）
+    await AUTH.loginWithGoogleSession(googleIdTokenInMemory, token, {
+      sessionUrl: PAGES.adminApiUrl ? PAGES.adminApiUrl('/auth/google-session', PAGES.PROJECT_URL) : '',
+      adminSurface: PAGES.ADMIN_SURFACE || 'line_report',
+      rememberLogin: remember,
+    });
+    // 保存チェック時のみ管理トークンを localStorage に残す。未チェックなら既存保存も消す。
+    if (remember) {
+      if (AUTH.saveRememberedAdminToken) AUTH.saveRememberedAdminToken(token);
+    } else {
+      if (AUTH.clearRememberedAdminToken) AUTH.clearRememberedAdminToken();
+    }
+    if (input) input.value = '';
+    googleIdTokenInMemory = null;
+    setAuthUiState(true);
+    await refreshAuthScope();
+    await initJournalStoreSelect();
+    try { await loadProductCategoryOverridesFromCloud(); } catch (_) {}
+  } catch (err) {
+    if (msgEl) msgEl.textContent = err && err.message ? err.message : '接続に失敗しました。';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// -------- 管理者モーダル共通 --------
+function closeAdminModal() {
+  const overlay = document.getElementById('adminModalOverlay');
+  const allowed = document.getElementById('allowedEmailsModal');
+  const events = document.getElementById('accessEventsModal');
+  if (overlay) overlay.hidden = true;
+  if (allowed) allowed.hidden = true;
+  if (events) events.hidden = true;
+}
+function openAdminModal(which) {
+  const overlay = document.getElementById('adminModalOverlay');
+  const allowed = document.getElementById('allowedEmailsModal');
+  const events = document.getElementById('accessEventsModal');
+  if (!overlay) return;
+  overlay.hidden = false;
+  if (allowed) allowed.hidden = which !== 'allowed';
+  if (events) events.hidden = which !== 'events';
+}
+
+// -------- 許可アドレス（GET/POST/DELETE /journal/allowed-emails） --------
+async function loadAllowedEmails() {
+  const body = document.getElementById('allowedEmailsBody');
+  const msgEl = document.getElementById('allowedEmailsMsg');
+  if (!body) return;
+  body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">読み込み中...</td></tr>';
+  if (msgEl) { msgEl.textContent = ''; msgEl.style.color = '#e5484d'; }
+  try {
+    const data = await adminApiFetch('/journal/allowed-emails', { method: 'GET' });
+    const emails = Array.isArray(data.emails) ? data.emails : [];
+    if (!emails.length) {
+      body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">登録済みの許可アドレスはありません。</td></tr>';
+      return;
+    }
+    body.innerHTML = emails.map(function (row) {
+      const when = row.created_at ? new Date(row.created_at).toLocaleString('ja-JP') : '—';
+      return '<tr style="border-bottom:1px solid var(--border,#eee);">' +
+        '<td style="padding:6px;">' + escAdmin(row.email) + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(row.role || 'viewer') + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(row.note || '') + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(when) + '</td>' +
+        '<td style="padding:6px;"><button type="button" class="btn btn-ghost" data-del-email="' + escAdmin(row.email) + '" style="cursor:pointer; color:#e5484d;">削除</button></td>' +
+        '</tr>';
+    }).join('');
+  } catch (err) {
+    body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">' +
+      escAdmin(err && err.message ? err.message : String(err)) + '</td></tr>';
+  }
+}
+
+async function addAllowedEmail() {
+  const emailEl = document.getElementById('allowedEmailInput');
+  const roleEl = document.getElementById('allowedRoleSelect');
+  const noteEl = document.getElementById('allowedNoteInput');
+  const msgEl = document.getElementById('allowedEmailsMsg');
+  const email = emailEl ? emailEl.value.trim() : '';
+  const role = roleEl ? roleEl.value : 'viewer';
+  const note = noteEl ? noteEl.value.trim() : '';
+  if (msgEl) { msgEl.style.color = '#e5484d'; msgEl.textContent = ''; }
+  if (!email) { if (msgEl) msgEl.textContent = 'メールアドレスを入力してください。'; return; }
+  try {
+    await adminApiFetch('/journal/allowed-emails', {
+      method: 'POST',
+      body: JSON.stringify({ email: email, role: role, note: note }),
+    });
+    if (emailEl) emailEl.value = '';
+    if (noteEl) noteEl.value = '';
+    await loadAllowedEmails();
+    if (msgEl) { msgEl.style.color = '#2e7d32'; msgEl.textContent = '保存しました。'; }
+  } catch (err) {
+    // 自己降格/削除は 400 を返す。サーバーのメッセージをそのまま表示。
+    if (msgEl) msgEl.textContent = err && err.message ? err.message : '保存に失敗しました。';
+  }
+}
+
+async function deleteAllowedEmail(email) {
+  const msgEl = document.getElementById('allowedEmailsMsg');
+  if (msgEl) { msgEl.style.color = '#e5484d'; msgEl.textContent = ''; }
+  try {
+    await adminApiFetch('/journal/allowed-emails', {
+      method: 'DELETE',
+      body: JSON.stringify({ email: email }),
+    });
+    await loadAllowedEmails();
+    if (msgEl) { msgEl.style.color = '#2e7d32'; msgEl.textContent = '削除しました。'; }
+  } catch (err) {
+    // 自己削除は 400。サーバーメッセージを表示。
+    if (msgEl) msgEl.textContent = err && err.message ? err.message : '削除に失敗しました。';
+  }
+}
+
+// -------- アクセス履歴（GET /access/events） --------
+function accessActionLabelJnl(action) {
+  const labels = {
+    page_view: '画面表示', read: '再読込', upload: 'アップロード', delete: '削除',
+    download: 'ダウンロード', ai: 'AI実行', save: '保存', login: 'ログイン',
+    google_login: 'Googleログイン', auth_google_session: 'Googleログイン',
+    allow_email_add: '許可アドレス追加', allow_email_update: '許可アドレス変更',
+    allow_email_delete: '許可アドレス削除',
+  };
+  return labels[action] || action || '操作';
+}
+function accessPageLabelJnl(page) {
+  const labels = { admin: '管理画面', index: '管理画面', 'pos-journal': '電子ジャーナル', jnl2txt: 'Journal Report', analytics: '売上分析', reservation: '予約表', foodcourt: 'フードコート', reviews: '口コミ・競合', media: 'メディア', 'ai-usage': 'AI使用料' };
+  return labels[page] || page || '—';
+}
+async function loadAccessEvents() {
+  const body = document.getElementById('accessEventsBody');
+  const msgEl = document.getElementById('accessEventsMsg');
+  if (!body) return;
+  body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">読み込み中...</td></tr>';
+  if (msgEl) msgEl.textContent = '';
+  try {
+    const data = await adminApiFetch('/access/events?limit=100', { method: 'GET' });
+    const events = Array.isArray(data.events) ? data.events : [];
+    if (!events.length) {
+      body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">アクセス履歴はまだありません。</td></tr>';
+      return;
+    }
+    body.innerHTML = events.map(function (row) {
+      const when = row.created_at ? new Date(row.created_at).toLocaleString('ja-JP') : '—';
+      const who = row.actor_label || row.store_partition_key || '全店';
+      const ip = row.ip || row.ip_address || '—';
+      return '<tr style="border-bottom:1px solid var(--border,#eee);">' +
+        '<td style="padding:6px;">' + escAdmin(when) + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(accessActionLabelJnl(row.action)) + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(accessPageLabelJnl(row.page)) + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(who) + '</td>' +
+        '<td style="padding:6px;">' + escAdmin(ip) + '</td>' +
+        '</tr>';
+    }).join('');
+  } catch (err) {
+    body.innerHTML = '<tr><td class="empty" colspan="5" style="padding:10px;">' +
+      escAdmin(err && err.message ? err.message : String(err)) + '</td></tr>';
+  }
+}
+
+// -------- 配線 --------
+document.addEventListener('DOMContentLoaded', function () {
+  // GIS は async defer。ロード済みなら初期化、未ロードなら数回ポーリング。
+  if (!initGoogleSignIn()) {
+    let tries = 0;
+    const poll = setInterval(function () {
+      tries += 1;
+      if (initGoogleSignIn() || tries > 40) clearInterval(poll);
+    }, 250);
+  }
+  const gBtn = document.getElementById('googleSignInBtn');
+  if (gBtn) gBtn.addEventListener('click', triggerGoogleSignIn);
+  const gSubmit = document.getElementById('googleAdminSubmitBtn');
+  if (gSubmit) gSubmit.addEventListener('click', submitGoogleSession);
+  const gInput = document.getElementById('googleAdminTokenInput');
+  if (gInput) gInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') submitGoogleSession(); });
+
+  const allowedBtn = document.getElementById('allowedEmailsBtn');
+  if (allowedBtn) allowedBtn.addEventListener('click', function () { openAdminModal('allowed'); loadAllowedEmails(); });
+  const eventsBtn = document.getElementById('accessEventsBtn');
+  if (eventsBtn) eventsBtn.addEventListener('click', function () { openAdminModal('events'); loadAccessEvents(); });
+
+  const form = document.getElementById('allowedEmailForm');
+  if (form) form.addEventListener('submit', function (e) { e.preventDefault(); addAllowedEmail(); });
+  const allowedBody = document.getElementById('allowedEmailsBody');
+  if (allowedBody) allowedBody.addEventListener('click', function (e) {
+    const t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-del-email')) {
+      deleteAllowedEmail(t.getAttribute('data-del-email'));
+    }
+  });
+  document.querySelectorAll('[data-admin-modal-close]').forEach(function (el) {
+    el.addEventListener('click', closeAdminModal);
+  });
+  const overlay = document.getElementById('adminModalOverlay');
+  if (overlay) overlay.addEventListener('click', function (e) { if (e.target === overlay) closeAdminModal(); });
+});
+// =============== /Google 2段階ログイン + 管理者UI ===============
 // M-talk 内に埋め込まれているか。?mtalk_embed=1 のときだけ。
 const MTALK_EMBED = new URLSearchParams(location.search).get('mtalk_embed') === '1';
 if (MTALK_EMBED) {
