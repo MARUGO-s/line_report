@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>鮨こるり グルメサイト週次レポート（2026-12-28）</title>
+<style>
+    :root {
+      --bg: #f6f3ee;
+      --paper: #fffdf9;
+      --ink: #1c1916;
+      --muted: #5c564e;
+      --line: #e4ddd3;
+      --line-strong: #cfc6b8;
+      --accent: #8b1e2d;
+      --accent-soft: #f3e6e7;
+      --info: #1f4b63;
+      --info-bg: #eef5f8;
+      --danger: #9b1c1c;
+      --danger-bg: #fdecec;
+      --warning: #8a5a12;
+      --warning-bg: #f8f0de;
+      --pro: #1f5a3a;
+      --pro-bg: #eaf5ee;
+      --con: #8a3a1a;
+      --con-bg: #f8eee8;
+      --chart: #2c5f7a;
+      --chart-emphasis: #8b1e2d;
+      --chart-rest: #8aa4b3;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(28, 25, 22, 0.06), 0 8px 24px rgba(28, 25, 22, 0.05);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", YuGothic, "Meiryo", sans-serif;
+      font-size: 16px;
+      line-height: 1.8;
+      letter-spacing: 0.01em;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    header.hero {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 36px 36px 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.4;
+      margin: 0 0 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .summary {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    nav.toc {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 36px;
+    }
+    nav.toc h2 {
+      font-size: 13px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    nav.toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      columns: 2;
+      gap: 0 24px;
+    }
+    nav.toc li { break-inside: avoid; }
+    nav.toc a {
+      display: block;
+      padding: 4px 0;
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    nav.toc a:hover { color: var(--accent); border-bottom-color: var(--line); }
+    nav.toc span.num {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    section.block {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 28px 32px 32px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+    }
+    section.block > h2 {
+      font-size: 20px;
+      margin: 0 0 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    h3 {
+      font-size: 16px;
+      margin: 22px 0 10px;
+    }
+    p { margin: 0 0 14px; }
+    p:last-child { margin-bottom: 0; }
+    .caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: -6px 0 16px;
+    }
+    .callout {
+      background: var(--info-bg);
+      border-left: 4px solid var(--info);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 18px;
+      margin: 0 0 16px;
+    }
+    .callout .lead {
+      font-weight: 700;
+      color: var(--info);
+      margin: 0 0 6px;
+    }
+    .callout p { margin: 0; }
+    dl.props {
+      margin: 16px 0 0;
+      border-top: 1px solid var(--line);
+    }
+    dl.props > div {
+      display: grid;
+      grid-template-columns: 7.5em 1fr;
+      gap: 8px 16px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+    dl.props dt {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    dl.props dd { margin: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 10px;
+      vertical-align: top;
+      text-align: left;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr:hover td { background: #faf7f2; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+      line-height: 1.6;
+    }
+    .badge.high { background: var(--danger-bg); color: var(--danger); }
+    .badge.mid, .badge.low { background: var(--warning-bg); color: var(--warning); }
+    .chart-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 18px 10px;
+      margin: 16px 0;
+      background: #fff;
+    }
+    .chart-card .chart-label {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0 0 12px;
+      color: var(--muted);
+    }
+    .hbar {
+      display: grid;
+      grid-template-columns: 6.5em 1fr 3em;
+      gap: 6px 10px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    .hbar .name { color: var(--ink); text-align: right; }
+    .hbar .track {
+      height: 14px;
+      background: #efeae3;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hbar .fill {
+      height: 100%;
+      background: var(--chart);
+      border-radius: 999px;
+    }
+    .hbar.emphasis .fill { background: var(--chart-emphasis); }
+    .hbar .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+    .axis-note { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+    .cols {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      height: 180px;
+      padding: 8px 8px 0;
+      border-bottom: 1px solid var(--line-strong);
+    }
+    .col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      height: 100%;
+      min-width: 0;
+    }
+    .col .bar-wrap {
+      width: 100%;
+      max-width: 48px;
+      height: 140px;
+      display: flex;
+      align-items: flex-end;
+    }
+    .col .bar {
+      width: 100%;
+      background: var(--chart);
+      border-radius: 6px 6px 0 0;
+      min-height: 2px;
+    }
+    .col .cval {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
+    .col .clabel {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    blockquote.quote {
+      margin: 16px 0;
+      padding: 14px 18px 14px 20px;
+      border-left: 3px solid var(--accent);
+      background: #fbf8f4;
+      border-radius: 0 10px 10px 0;
+    }
+    blockquote.quote p { margin: 0 0 8px; }
+    blockquote.quote footer {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    ul.procon, ol.steps, ol.ops {
+      margin: 8px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    ul.procon li, ol.steps li, ol.ops li {
+      position: relative;
+      padding: 8px 0 8px 28px;
+    }
+    ul.pro.procon li::before, ul.con.procon li::before {
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 18px;
+    }
+    ul.pro.procon li::before { content: "+"; background: var(--pro-bg); color: var(--pro); }
+    ul.con.procon li::before { content: "−"; background: var(--con-bg); color: var(--con); }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 8px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card.pro { background: var(--pro-bg); border-color: #d5e8db; }
+    .card.con { background: var(--con-bg); border-color: #eddcd3; }
+    .card h3 { margin: 0 0 8px; }
+    ol.steps { counter-reset: step; }
+    ol.steps li { padding-left: 42px; margin-bottom: 10px; }
+    ol.steps li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 26px;
+    }
+    ol.steps .stitle { font-weight: 700; display: block; }
+    ol.steps .sdetail { color: var(--muted); font-size: 14.5px; }
+    ol.ops { counter-reset: op; }
+    ol.ops li { padding-left: 36px; margin-bottom: 8px; }
+    ol.ops li::before {
+      counter-increment: op;
+      content: counter(op) ".";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      color: var(--muted);
+      font-weight: 700;
+      width: 24px;
+    }
+    .sources {
+      display: grid;
+      gap: 8px;
+    }
+    .sources a {
+      display: block;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      background: #fff;
+    }
+    .sources a:hover { border-color: var(--accent); }
+    .sources .site {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sources .title { font-weight: 700; }
+    a.ext { color: var(--info); word-break: break-all; }
+    td a.ext { font-size: 12.5px; }
+    footer.note {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .top-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .top-link:hover { color: var(--accent); }
+    @media (max-width: 720px) {
+      header.hero, section.block { padding: 22px 18px; }
+      nav.toc ol { columns: 1; }
+      .split { grid-template-columns: 1fr; }
+      dl.props > div { grid-template-columns: 1fr; gap: 2px; }
+      table { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: #fff; }
+      .page { padding: 0; max-width: none; }
+      header.hero, section.block, nav.toc {
+        box-shadow: none;
+        border-color: #ddd;
+        break-inside: avoid;
+      }
+      a.ext { color: inherit; }
+    }
+    .delta { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    .delta.up { background: var(--pro-bg); color: var(--pro); }
+    .delta.flat { background: #efeae3; color: var(--muted); }
+    .delta.down { background: var(--con-bg); color: var(--con); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 8px 0 16px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 12px; background: #fff; }
+    .kpi .k { font-size: 12px; color: var(--muted); font-weight: 700; display: block; }
+    .kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; display: block; }
+    .kpi .d { font-size: 12px; color: var(--muted); }
+    @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+      th:first-child, td:first-child { min-width: 7.5em; white-space: nowrap; }
+    @media (max-width: 640px) { th:first-child, td:first-child { white-space: normal; min-width: 5em; } }
+  
+    .pending { border: 2px dashed var(--warning); background: var(--warning-bg); border-radius: 12px; padding: 14px 18px; margin: 12px 0 16px; }
+    .pending .lead { font-weight: 700; color: var(--warning); margin: 0 0 6px; }
+    .pending ul { margin: 6px 0 0 1.2em; padding: 0; }
+    .badge.pend { background: var(--warning-bg); color: var(--warning); border: 1px dashed var(--warning); }
+    .badge.new { background: var(--info-bg); color: var(--info); }
+    .badge.same { background: #efeae3; color: var(--muted); }
+    .badge.fix { background: var(--pro-bg); color: var(--pro); }
+    td.wide { overflow-wrap: anywhere; word-break: break-word; }
+    section.block { overflow-x: auto; }
+    table { max-width: 100%; }
+
+    figure.shot { margin: 16px 0 20px; }
+    figure.shot img {
+      width: 100%;
+      max-width: 720px;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      display: block;
+      background: #fff;
+    }
+    figure.shot figcaption {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <p class="eyebrow">WEEKLY GOURMET &amp; SNS REPORT / 2026-12-28</p>
+  <h1>鮨こるり 週次レポート</h1>
+  <p class="lead">食べログ3.17（±0）・一休4.50。一休の12/28〜1/4店休と12/28〜30限定プランの矛盾が、本日も未解消。一休のランチ曜日は改善。</p>
+  <dl class="meta"><div><dt>対象店舗</dt><dd>鮨こるり</dd></div><div><dt>調査日</dt><dd>2026年12月28日（月）08:37〜08:43 JST</dd></div><div><dt>前回比較</dt><dd>2026年12月21日レポート比</dd></div><div><dt>X調査</dt><dd>X調査v2（前回根拠の引継ぎ＋差分調査・7観点）</dd></div></dl>
+</header>
+<nav class="toc" aria-label="目次">
+  <h2>目次</h2>
+  <ol><li><a href="#summary"><span class="num">01</span>調査の要点</a></li><li><a href="#wow"><span class="num">02</span>前回からの変化</a></li><li><a href="#identity"><span class="num">03</span>店舗の確認</a></li><li><a href="#ratings"><span class="num">04</span>サイト横断の評価</a></li><li><a href="#tabelog"><span class="num">05</span>食べログの詳細</a></li><li><a href="#sites"><span class="num">06</span>各サイトの掲載内容</a></li><li><a href="#consistency"><span class="num">07</span>掲載内容の整合性</a></li><li><a href="#listing-check"><span class="num">08</span>掲載内容チェック</a></li><li><a href="#reviews"><span class="num">09</span>口コミの傾向</a></li><li><a href="#xposts"><span class="num">10</span>X上の言及</a></li><li><a href="#xpast"><span class="num">11</span>Xの過去比較</a></li><li><a href="#instagram"><span class="num">12</span>Instagram（公式）</a></li><li><a href="#proscons"><span class="num">13</span>強みと課題</a></li><li><a href="#recs"><span class="num">14</span>改善提案</a></li><li><a href="#gaps"><span class="num">15</span>取得不可・要確認</a></li><li><a href="#sources"><span class="num">16</span>主な出典</a></li></ol>
+</nav>
+<main>
+<section id="summary"><h2>調査の要点</h2>
+<div class="kpis"><div class="kpi"><span class="k">食べログ総合</span><span class="v">3.17</span><span class="d">前回 3.17（±0）／口コミ 45人（±0）</span></div><div class="kpi"><span class="k">食べログ保存数</span><span class="v">2,646</span><span class="d">前回 2,622（+24）／写真 658枚</span></div><div class="kpi"><span class="k">一休.com</span><span class="v">4.50</span><span class="d">クチコミ 8件（前回同値）</span></div><div class="kpi"><span class="k">Googleマップ</span><span class="v">4.8</span><span class="d">口コミ 18件（前回同値）</span></div></div><p>鮨こるり（東京都新宿区四谷1-6-1 コモレ四谷1F、TEL 070-5450-6056）の2026年12月28日時点の週次レポートです。前回（2026年12月21日）と比べ、食べログ総合3.17・口コミ45人、一休4.50（8件）、Googleマップ4.8（18件）は変わらず、食べログ保存数が2,622人→2,646人（+24人）に増えました。</p><div class="callout"><p class="lead">【緊急】一休の年末年始の矛盾は、対象期間が始まった本日も未解消です。</p><p>一休の営業時間欄は12/28〜1/4を店休としていますが、同じページで12/28〜30限定プランが2つ（年末食べ納めコース18,000円、本鮪尽くしコース35,000円）販売されています。食べログには「12月28〜30日(ご予約者のみ)」「1月1〜3日(ご予約者のみ)」の臨時営業とあります。ホットペッパーも12/28〜1/4を休業としつつ、予約カレンダーでは12/28〜30が電話問い合わせ表示です。さらに食べログの年末限定コースは「12月28日～31日限定」で、一休の12/28〜30より1日長く、食べログ自身の臨時営業日（12/28〜30）にも含まれない12/31を含んでいます。</p></div><p>一休のランチ欄は、前回の「土曜のみ」から「水木金11:30〜13:30、土12:00スタート」に変わり、公式サイト・食べログと一致しました。Googleマップの土曜ランチとInstagram投稿のランチ曜日は、引き続き一致していません。</p>
+</section>
+<section id="wow"><h2>前回からの変化</h2>
+<p>前回レポート（2026年12月21日 08:38〜08:41 JST取得）と今回（2026年12月28日 08:37〜08:43 JST取得）の比較です。</p><table><thead><tr><th>項目</th><th class="num">前回（12/21）</th><th class="num">今回（12/28）</th><th>変化</th></tr></thead><tbody>
+<tr><td>食べログ 総合点数</td><td class="num">3.17</td><td class="num">3.17</td><td>±0</td></tr>
+<tr><td>食べログ 口コミ人数</td><td class="num">45人</td><td class="num">45人</td><td>±0</td></tr>
+<tr><td>食べログ 保存人数</td><td class="num">2,622人</td><td class="num">2,646人</td><td>+24人</td></tr>
+<tr><td>食べログ 項目別（味/接客/雰囲気/酒）</td><td class="num">4.18 / 4.15 / 4.12 / 4.22</td><td class="num">4.18 / 4.15 / 4.12 / 4.22</td><td>変化なし</td></tr>
+<tr><td>食べログ 写真枚数</td><td class="num">658枚</td><td class="num">658枚</td><td>変化なし</td></tr>
+<tr><td>一休.com 総合／クチコミ</td><td class="num">4.50（8件）</td><td class="num">4.50（8件）</td><td>変化なし</td></tr>
+<tr><td>一休.com ランチ</td><td class="num">土曜のみ 12:00〜14:00</td><td class="num">水木金 11:30〜13:30、土12:00スタート</td><td>改善（公式サイトと一致）</td></tr>
+<tr><td>一休.com 年末年始限定プラン</td><td class="num">12/28〜30限定2件、1/1〜3限定1件</td><td class="num">12/28〜30限定2件</td><td>1/1〜3限定プランは今回の一覧になし</td></tr>
+<tr><td>ホットペッパー 口コミ件数</td><td class="num">1件（評点非表示）</td><td class="num">1件（評点非表示）</td><td>変化なし</td></tr>
+<tr><td>Retty 口コミ／行った</td><td class="num">1件（オススメ100%、行った3人）</td><td class="num">1件（オススメ100%、行った3人）</td><td>変化なし</td></tr>
+<tr><td>Googleマップ 評点／口コミ</td><td class="num">4.8（18件）</td><td class="num">4.8（18件）</td><td>変化なし</td></tr>
+<tr><td>Instagram（@sushi.koruri）</td><td class="num">フォロワー477／投稿283</td><td class="num">フォロワー476／投稿283</td><td>フォロワー -1／新規投稿なし</td></tr>
+</tbody></table>
+</section>
+<section id="identity"><h2>店舗の確認</h2>
+<dl class="props"><div><dt>店舗名</dt><dd>鮨こるり（Sushi Koruri）</dd></div><div><dt>住所</dt><dd>東京都新宿区四谷1-6-1 コモレ四谷1F</dd></div><div><dt>電話番号</dt><dd>070-5450-6056（ぐるなび予約専用 050-5485-9285）</dd></div><div><dt>最寄駅</dt><dd>JR・東京メトロ 四ツ谷駅 徒歩1〜3分</dd></div><div><dt>姉妹店・混同注意</dt><dd>同施設1Fの「マルゴ四谷」の姉妹店。北海道のカレー屋「こるり」、福岡の餃子「こるり」等の同名別店と区別して集計</dd></div><div><dt>公式・予約</dt><dd><a class="ext" href="https://sushi-koruri.com/">公式サイト</a> ／ <a class="ext" href="https://yoyaku.toreta.in/koruri">トレタ予約</a> ／ <a class="ext" href="https://restaurant.ikyu.com/121872/">一休.com</a></dd></div><div><dt>取得時刻（JST）</dt><dd>2026年12月28日 08:37〜08:43 JST</dd></div></dl>
+</section>
+<section id="ratings"><h2>サイト横断の評価</h2>
+<table><thead><tr><th>サイト</th><th>評価</th><th>口コミ数</th><th>その他指標</th><th>取得時刻（JST）</th></tr></thead><tbody>
+<tr><td>Googleマップ</td><td>4.8</td><td>18件</td><td>水〜金ランチ表記あり</td><td>2026-12-28 08:39〜08:40</td></tr>
+<tr><td>一休.comレストラン</td><td>4.50</td><td>8件</td><td>味4.50 / 雰囲気4.63 / サービス4.69 / コスパ4.13</td><td>2026-12-28 08:37</td></tr>
+<tr><td>食べログ</td><td>3.17</td><td>45人</td><td>保存 2,646人／写真 658枚（項目別は4.12〜4.22）</td><td>2026-12-28 08:41</td></tr>
+<tr><td>Retty</td><td>オススメ度 100%</td><td>1件</td><td>行った 3人（Excellent 3）、最新2025/11/11</td><td>2026-12-28 08:38</td></tr>
+<tr><td>ホットペッパーグルメ</td><td>評点なし</td><td>1件</td><td>2026年1月以降の口コミ5件以上で評点表示</td><td>2026-12-28 08:41</td></tr>
+<tr><td>楽天ぐるなび</td><td>評点表示なし</td><td>—</td><td>総席数11席／土曜ファミリーデー記載</td><td>2026-12-28 08:41</td></tr>
+<tr><td>ヒトサラ／OZmall／PayPayグルメ／TripAdvisor</td><td>未確認</td><td>—</td><td>店舗ページを特定できず</td><td>—</td></tr>
+</tbody></table>
+</section>
+<section id="tabelog"><h2>食べログの詳細</h2>
+<div class="chart-card"><p class="chart-label">食べログ 項目別評価（2026-12-28 08:41 JST）</p><div class="hbar emphasis"><span class="name">酒・ドリンク</span><div class="track"><div class="fill" style="width:84.4%"></div></div><span class="val">4.22</span></div><div class="hbar"><span class="name">料理・味</span><div class="track"><div class="fill" style="width:83.6%"></div></div><span class="val">4.18</span></div><div class="hbar"><span class="name">サービス</span><div class="track"><div class="fill" style="width:83.0%"></div></div><span class="val">4.15</span></div><div class="hbar"><span class="name">雰囲気</span><div class="track"><div class="fill" style="width:82.4%"></div></div><span class="val">4.12</span></div><div class="hbar"><span class="name">総合点数（算出）</span><div class="track"><div class="fill" style="width:63.4%"></div></div><span class="val">3.17</span></div></div><p>食べログのユーザー項目別評価は酒・ドリンク4.22、料理・味4.18、サービス4.15、雰囲気4.12と極めて高水準ですが、総合点数は3.17です。Googleマップ（4.8）や一休（4.50）でも高く評価されています。</p><ul><li>食べログ最新口コミ（2026年12月訪問）：昇進祝いで利用、「塩で食べる穴子に感動」「隠れた名店」。</li><li>一休最新口コミ（2026/12/07、1.5点）：味1.0・コスパ1.0と厳しい評価。一方、直前2件（11/19・8/6）は5.0点で、大将とソムリエのペアリング・仕込みを絶賛。</li></ul>
+</section>
+<section id="sites"><h2>各サイトの掲載内容</h2>
+<table><thead><tr><th>サイト</th><th>営業時間（ランチ／ディナー）</th><th>定休日・年末年始</th><th>席数</th><th>備考</th></tr></thead><tbody>
+<tr><td>公式サイト</td><td class="wide">ランチ 水木金11:30〜13:30／土12:00スタート、ディナー18:00〜23:00</td><td class="wide">日・月定休</td><td>—</td><td class="wide">土曜限定ランチ握りコース8,800円。価格は税込、サービス料なしとの記載</td></tr>
+<tr><td>食べログ</td><td class="wide">ランチ 水〜金11:30〜13:30／土12:00〜14:00、ディナー18:00〜23:00</td><td class="wide">日・月定休。臨時営業 12/28〜30・1/1〜3（予約者のみ）</td><td>10席（貸切時最大12名）</td><td class="wide">厳選おまかせ＋日本酒ペアリング34,800円</td></tr>
+<tr><td>一休.com</td><td class="wide">ランチ 水木金11:30〜13:30／土12:00スタート、ディナー18:00〜23:00</td><td class="wide">日・月定休。12/28〜1/4店休と記載しつつ12/28〜30限定プランを販売</td><td>10席（貸切時12席）</td><td class="wide">プランは税サ込と表示。ランチ側のプランは未取得</td></tr>
+<tr><td>Googleマップ</td><td class="wide">火・土18:00〜23:00／水〜金11:30〜13:30・18:00〜23:00</td><td class="wide">日・月定休</td><td>—</td><td class="wide">12/28〜1/3も通常の曜日別表示。1/1に「時間変更の可能性」</td></tr>
+<tr><td>楽天ぐるなび</td><td class="wide">火〜金18:00〜23:00／土17:00〜18:00・18:00〜23:00（ファミリーデー）</td><td class="wide">月・日定休</td><td>11席（立食20名）</td><td class="wide">前回と同じ</td></tr>
+<tr><td>ホットペッパー</td><td class="wide">ディナー・コース掲載</td><td class="wide">月・日定休。12/28〜1/4休業と記載。カレンダーは12/28〜30がTEL、1/1〜2が□</td><td>11席</td><td class="wide">日本酒ペアリング付き厳選コース30,000円</td></tr>
+<tr><td>Retty</td><td class="wide">記載なし</td><td class="wide">記載なし</td><td>11席</td><td class="wide">営業時間・定休日の項目なし</td></tr>
+<tr><td>トレタ</td><td class="wide">—</td><td class="wide">—</td><td>—</td><td class="wide">キャンセルは来店日前日までに電話</td></tr>
+<tr><td>Instagram</td><td class="wide">投稿：ランチは水金のみ／プロフィール：ディナー18〜23時</td><td class="wide">プロフィール：日・月定休</td><td>—</td><td class="wide">最新投稿 2026/11/28</td></tr>
+</tbody></table>
+</section>
+<section id="consistency"><h2>掲載内容の整合性</h2>
+<p>最も緊急なのは年末年始の案内です。食べログは12/28〜30と1/1〜3を予約者のみの臨時営業としています。一休とホットペッパーの休業案内は12/28〜1/4を一律に休業としており、一休ではその期間内の限定プランが販売されています。食べログの年末限定コースは12月28日～31日限定で、一休は12月28日～30日限定です。食べログには受付期限が12月25日の1月1〜3日限定コースも残っています。さらに一休の「12月27日(土)、12/28(日)～1/4(日)」は曜日が実際と異なります（2026年12月27日は日曜日、12月28日は月曜日、2027年1月4日は月曜日）。</p><p>ランチは、一休が公式サイト・食べログと同じ水〜金と土曜に更新されました。一方、Googleマップには土曜ランチがなく、Instagram投稿では水金のみです。席数は一休・食べログが10席、ぐるなび・ホットペッパー・Rettyが11席です。また、一休のプランは「税サ込」ですが、公式サイトには「価格は全て税込み、サービス料はございません」とあります。</p>
+</section>
+<section id="listing-check"><h2>掲載内容チェック</h2>
+<p>社内ガイドに沿って確認しました（取得時刻：2026年12月28日 08:37〜08:43 JST）。</p><h3>前回「高」の追跡</h3><table><thead><tr><th>前回の「高」</th><th>今回の状態</th></tr></thead><tbody>
+<tr><td>年末年始の営業（一休の店休表記と限定コース矛盾）</td><td><span class="badge high">未解消（本日12/28から対象期間）</span></td></tr>
+<tr><td>ランチ営業日の不一致</td><td><span class="badge low">一部解消（一休は修正済み。Googleマップ・Instagramは未解消）</span></td></tr>
+<tr><td>ホットペッパーの日本酒ペアリング付き厳選30,000円</td><td><span class="badge high">未解消</span></td></tr>
+<tr><td>席数・貸切人数と経歴・仕入れの表現</td><td><span class="badge high">未解消</span></td></tr>
+<tr><td>コースの品数</td><td><span class="badge high">未解消（土曜ランチ：食べログ16品／公式サイトの例は鮨10貫+4品）</span></td></tr>
+</tbody></table><h3>(1) 食べログの特長ワード</h3><div class="callout"><p class="lead">登録内容は<strong>未確認</strong>です。</p><p>特長ワードは管理画面専用のため公開ページからは確認できません。</p></div><h3>(2) 掲載内容チェック一覧</h3><table><thead><tr><th>優先度</th><th>媒体</th><th>項目</th><th>引用（取得時刻）</th><th>問題点</th><th>修正の方向</th></tr></thead><tbody>
+<tr><td><span class="badge high">高</span></td><td>一休.com／ホットペッパー</td><td>年末年始の営業矛盾</td><td class="wide">一休「12/28(日)～1/4(日)は店休」と【12/28〜30限定】2プラン（12/28 08:37 JST）。ホットペッパー「12月28日～1月4日までは休業致します。」（12/28 08:41 JST）</td><td class="wide">継続・緊急：対象期間の初日です。食べログの予約者限定の臨時営業と案内が異なり、予約客が判断できません。一休の曜日も誤っています。</td><td class="wide">実際の営業日を確認し、全媒体を「休業、ただし○日は予約者のみ営業」など同じ表現に本日中に統一する。既存予約者への案内も確認する。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>Googleマップ／Instagram</td><td>ランチ営業日</td><td class="wide">Googleマップ：土曜は18:00〜23:00のみ／Instagram投稿：ランチは水金のみ（12/28 08:38〜08:40 JST）</td><td class="wide">一部解消：一休は水木金と土曜に更新され、公式・食べログと一致。GoogleマップとInstagramは未統一です。</td><td class="wide">GoogleビジネスプロフィールとInstagramを、実際のランチ営業日に合わせる。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>ホットペッパー</td><td>コース価格のズレ</td><td class="wide">日本酒ペアリング付き厳選おまかせコース30,000円（税込）。一休・食べログは34,800円（12/28 08:41 JST）</td><td class="wide">継続：4,800円の価格差があり、会計時のトラブルにつながります。</td><td class="wide">正しい価格と、税・サービス料の扱いを全媒体で統一する。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>一休／食べログ／ぐるなび／ホットペッパー／Retty</td><td>席数・貸切人数と経歴表現</td><td class="wide">10席（貸切時12名）対11席。公式「25年」「築地、豊洲」／他媒体「30年」、ぐるなび・ホットペッパー「毎日築地」（12/28取得）</td><td class="wide">継続：貸切人数の誤認や、経歴・仕入れに関する誤解につながります。</td><td class="wide">正しい席数・貸切上限・経歴・仕入れ先に統一する。</td></tr>
+<tr><td><span class="badge high">高</span></td><td>食べログ／公式サイト</td><td>コースの品数</td><td class="wide">土曜ランチ握りコース（8,800円）：食べログ「開催記念特価！！16品」／公式サイトの例は「鮨10貫+4品」（12/28 08:41 JST）</td><td class="wide">継続：同じ価格の土曜ランチで品数の説明が異なります。食べログには「開催記念特価」という表現も残っています。</td><td class="wide">同一コースごとに品数の数え方を揃え、古い販促表現を削除する。</td></tr>
+<tr><td><span class="badge mid">中</span></td><td>一休.com／公式サイト</td><td>サービス料</td><td class="wide">一休「税サ込」／公式「価格は全て税込み、サービス料はございません」（12/28取得）</td><td class="wide">今回確認：サービス料の有無について説明が異なります。</td><td class="wide">実際の料金体系に合わせて説明を統一する。</td></tr>
+<tr><td><span class="badge mid">中</span></td><td>Retty／Instagram</td><td>情報不足・更新停滞</td><td class="wide">Rettyに営業時間・定休日の記載なし／Instagram最新投稿2026/11/28（12/28取得）</td><td class="wide">継続：Instagramは30日間更新がなく、固定投稿は2023年のものです。</td><td class="wide">年末年始の営業案内を投稿し、固定投稿を更新する。</td></tr>
+</tbody></table>
+</section>
+<section id="reviews"><h2>口コミの傾向</h2>
+<p>食べログ・一休・Rettyの口コミ傾向です（2026-12-28取得）。一休の最新クチコミは前回と同じ2026/12/07で、食べログの口コミ一覧にも新しい口コミはありません。</p><h3>良い点</h3><ul><li>ペアリング：一休（2026/11/19、5.0点）では、大将とソムリエが連携して鮨とワインを一貫ごとに合わせる体験が評価されています。</li><li>仕込みとネタ：一休（2026/08/06、5.0点）では旬の鮨と日本酒ペアリング11種、食べログ（2026年12月訪問）では塩で食べる穴子が評価されています。</li></ul><h3>悪い点・課題（反例）</h3><ul><li>一休（2026/12/07、1.5点）：期待して訪れたが美味しくなかったとし、翌日に別の寿司店で4分の1の値段で満足したと書いています（料理1.0・サービス3.0・コスパ1.0）。</li><li>一休の項目別でもコスパ（4.13）が他の項目（4.50〜4.69）より低くなっています。</li></ul>
+</section>
+<section id="xposts"><h2>X上の言及</h2>
+<p>【X調査v2 要点】直近12か月（2025-12-28〜2026-12-28 UTC）4件／過去（2025-12-28 UTCより前）8件。12/25 UTCに店名のみの新着が1件ありました。2025-12-27の日本酒ペアリングを評価する実体験投稿は、期間境界を越えて過去へ移動しました。</p><table><thead><tr><th>観点</th><th>直近12か月</th><th>過去</th></tr></thead><tbody>
+<tr><td>1. 料理・飲料</td><td class="wide">具体的な評価の言及なし。</td><td class="wide">好意的：日本酒・ワイン・ウイスキーのペアリング。</td></tr>
+<tr><td>2. 接客</td><td class="wide">一般客の評価なし。</td><td class="wide">文字でネタを解説するYYSystemの導入告知。</td></tr>
+<tr><td>3. 提供速度</td><td class="wide">言及なし。</td><td class="wide">言及なし。</td></tr>
+<tr><td>4. 席・環境</td><td class="wide">言及なし。</td><td class="wide">中立：コモレ四谷内の立地。</td></tr>
+<tr><td>5. 価格</td><td class="wide">批判的：高いという来店前の反応2件。</td><td class="wide">言及なし。</td></tr>
+<tr><td>6. 予約</td><td class="wide">言及なし。</td><td class="wide">中立：電話番号の案内。</td></tr>
+<tr><td>7. 利用場面</td><td class="wide">店名のみの投稿、同名店の話題。</td><td class="wide">ペアリングを楽しむ食事、再訪意向。</td></tr>
+</tbody></table><p><strong>反例・留保：</strong>過去には、美味しいが食べ慣れていないのでよく分からず、海苔が一番美味しかったという投稿があります。価格への反応は来店前の印象です。</p><p><strong>主要な出典：</strong> <a class="ext" href="https://x.com/gawrsh_mai_luv/status/2136504555382968564">https://x.com/gawrsh_mai_luv/status/2136504555382968564</a>   <a class="ext" href="https://x.com/wwwwwwwwachi/status/2058672619998900468">https://x.com/wwwwwwwwachi/status/2058672619998900468</a>   <a class="ext" href="https://x.com/dchapk/status/2004839675995787693">https://x.com/dchapk/status/2004839675995787693</a> </p><p>前回（2026-12-21）が初回の全範囲確認日です。今回は7日後の通常週のため、前回の根拠を引き継いで差分を調査しました。</p>
+</section>
+<section id="xpast"><h2>Xの過去比較</h2>
+<p>【調査記録】Grok Bot標準の定額X検索（search_posts_all）のみを使用。検索日時：2026-12-28 08:42 JST。投稿日はUTC基準です。対象期間の直近12か月は2025-12-28 00:00 UTC以上、2026-12-29 00:00 UTC未満ですが、実際の検索終了時点は2026-12-27 23:41:44 UTC（2026-12-28 08:41 JST）です。</p><ul><li>前回と同じ検索語：("鮨こるり" OR "鮨 こるり" OR "寿司こるり" OR ("こるり" "四谷")) -is:retweet</li><li>補足検索語：("sushi-koruri" OR "sushi.koruri" OR "sushikoruri" OR "鮨コルリ" OR "寿司コルリ" OR "こるり" (四ツ谷 OR コモレ OR 鮨 OR 寿司) OR ("鮨こるり" (予約 OR 高い OR 年末 OR ランチ))) -is:retweet</li></ul><table><thead><tr><th>区分</th><th>検索期間（UTC）</th><th>取得件数</th><th>取得範囲</th></tr></thead><tbody>
+<tr><td>新着</td><td>2026-12-14T00:00:00Z 〜 2026-12-27T23:41:44Z</td><td>1件</td><td>最終ページまで取得</td></tr>
+<tr><td>新着・2ページ目</td><td>2026-12-14T00:00:00Z 〜 2026-12-27T23:41:44Z</td><td>0件</td><td>最終ページまで取得</td></tr>
+<tr><td>境界</td><td>2025-12-21T00:00:00Z 〜 2025-12-28T00:00:00Z</td><td>1件</td><td>最終ページまで取得</td></tr>
+<tr><td>境界・2ページ目</td><td>2025-12-21T00:00:00Z 〜 2025-12-28T00:00:00Z</td><td>0件</td><td>最終ページまで取得</td></tr>
+<tr><td>補足・過去</td><td>2018-01-01T00:00:00Z 〜 2025-12-28T00:00:00Z</td><td>18件</td><td>続きあり（先頭1ページのみ）</td></tr>
+<tr><td>補足・直近</td><td>2025-12-28T00:00:00Z 〜 2026-12-27T23:41:44Z</td><td>16件</td><td>続きあり（先頭1ページのみ）</td></tr>
+</tbody></table><p>新着検索で読んだのは1件です。補足検索は、前回から残る未確認点・反例・別表記を調べるため、各期間1回実施しました。補足検索の続きは未確認です。除外基準はリポスト、重複投稿、同一人物の同一来店、別店舗・系列店です。店名を書かない投稿や非公開投稿は検索できず、好意的な食事投稿に偏る可能性があります。Xの投稿は食べログなど他媒体の口コミと合算していません。</p><h3>新旧の違い・媒体訴求とのズレ・現場確認仮説</h3><ul><li>新旧の違い：日本酒ペアリングを評価した2025-12-27の投稿が過去へ移ったため、直近12か月にはX上の明確な実体験の評価がなくなりました。直近は価格の高さへの反応と店名のみの投稿です。</li><li>公式・媒体とのズレ：一休や公式サイトはペアリングを訴求していますが、Xでは価格の高さが先に受け取られています。YYSystemの導入告知は過去の情報で、現在の設置状況は未確認です。</li><li>現場で確かめる改善仮説：予約前にコース内容と少量多種のペアリングを具体的に示せば、価格への納得感が高まるか（確認方法：一休のコスパ評点と新規口コミの価格への言及）。</li><li>発信・返信の例：「四ツ谷・コモレ四谷1Fの鮨こるりです。季節の鮨に、日本酒やワインを少量ずつ合わせるペアリングをご用意しています。年末年始およびランチの営業日は、ご予約前に公式のご案内をご確認ください。」</li></ul><h3>根拠一覧（取得した投稿本文に基づく要約）</h3><table><thead><tr><th>期間／投稿日</th><th>主体</th><th>内容・同定根拠・留保</th></tr></thead><tbody>
+<tr><td>直近／2026-12-25 UTC</td><td>不明</td><td class="wide">「四ツ谷鮨こるり」とのみ投稿。<br>来店日：不明／確認日：2026-12-28<br>同定：四ツ谷＋鮨こるり<br>留保：リンク先の画像は未確認。本文だけでは実体験か評価か判断できない。<br> <a class="ext" href="https://x.com/gawrsh_mai_luv/status/2136504555382968564">https://x.com/gawrsh_mai_luv/status/2136504555382968564</a> </td></tr>
+<tr><td>直近／2026-05-24 UTC</td><td>紹介や単なる言及</td><td class="wide">東京の寿司に行こうか、高いけれど、と返信。<br>来店日：不明／確認日：2026-12-28<br>同定：同名店を話題にした @QuAly_KORURI への返信<br>留保：返信本文に店名はなく、文脈による同定。未訪問の印象。<br> <a class="ext" href="https://x.com/hinakoru0701/status/2058698003712766113">https://x.com/hinakoru0701/status/2058698003712766113</a> </td></tr>
+<tr><td>直近／2026-05-24 UTC</td><td>紹介や単なる言及</td><td class="wide">東京の鮨こるりを調べ、価格の高さに驚いた。<br>来店日：不明／確認日：2026-12-21<br>同定：「東京の鮨こるり」<br>留保：来店前の価格印象。<br> <a class="ext" href="https://x.com/wwwwwwwwachi/status/2058672619998900468">https://x.com/wwwwwwwwachi/status/2058672619998900468</a> </td></tr>
+<tr><td>直近／2026-05-24 UTC</td><td>紹介や単なる言及</td><td class="wide">北海道・福岡の同名店と並べて東京の鮨こるりに言及。<br>来店日：不明／確認日：2026-12-21<br>同定：「東京に鮨 こるり」<br>留保：他地域の同名店とは区別。<br> <a class="ext" href="https://x.com/QuAly_KORURI/status/2058672420400386215">https://x.com/QuAly_KORURI/status/2058672420400386215</a> </td></tr>
+<tr><td>過去／2025-12-27 UTC</td><td>一般客の実体験</td><td class="wide">日本酒を少量ずつ多種類ペアリングしてもらい、再訪したいと投稿。<br>来店日：2025年6月末／確認日：2026-12-28<br>同定：コモレ四ツ谷＋鮨こるり<br>留保：今回、直近12か月から過去へ移動。<br> <a class="ext" href="https://x.com/dchapk/status/2004839675995787693">https://x.com/dchapk/status/2004839675995787693</a> </td></tr>
+<tr><td>過去／2025-11-14 UTC</td><td>広告・PR</td><td class="wide">YYSystem導入により、寿司ネタの解説を文字で楽しめると告知。<br>来店日：該当なし／確認日：2026-12-21<br>同定：四谷の鮨こるり<br>留保：導入事業者による告知。同日の重複投稿1件を除外。現在も設置されているかは未確認。<br> <a class="ext" href="https://x.com/yysystem_dev/status/1989473800480841801">https://x.com/yysystem_dev/status/1989473800480841801</a> </td></tr>
+<tr><td>過去／2025-05-19 UTC</td><td>一般客の実体験</td><td class="wide">ネタごとの日本酒ペアリングを高く評価。<br>来店日：2025年5月中旬（「先週」）／確認日：2026-12-21<br>同定：「四ツ谷の鮨こるり」<br>留保：2025年の体験。<br> <a class="ext" href="https://x.com/Dai_Kanemori/status/1924467009158631711">https://x.com/Dai_Kanemori/status/1924467009158631711</a> </td></tr>
+<tr><td>過去／2023-09-16 UTC</td><td>一般客の実体験</td><td class="wide">美味しいが食べ慣れておらず、一番美味しく感じたのは海苔だった。<br>来店日：不明／確認日：2026-12-21<br>同定：前回レポートから引継ぎ<br>留保：高級鮨に不慣れな客の反例。<br> <a class="ext" href="https://x.com/makitovic/status/1703037450388705721">https://x.com/makitovic/status/1703037450388705721</a> </td></tr>
+<tr><td>過去／2023-06-21 UTC</td><td>広告・PR</td><td class="wide">デュワーズと鮨のペアリング紹介。<br>来店日：該当なし／確認日：2026-12-21<br>同定：前回レポートから引継ぎ<br>留保：2023年のPR。<br> <a class="ext" href="https://x.com/dewars_jpn/status/1671443300191211520">https://x.com/dewars_jpn/status/1671443300191211520</a> </td></tr>
+<tr><td>過去／2023-06-27 UTC</td><td>広告・PR</td><td class="wide">東京カレンダーによる紹介。<br>来店日：該当なし／確認日：2026-12-21<br>同定：前回レポートから引継ぎ<br>留保：2023年のメディア掲載。<br> <a class="ext" href="https://x.com/tokyo_calendar/status/1673542589776277505">https://x.com/tokyo_calendar/status/1673542589776277505</a> </td></tr>
+<tr><td>過去／2023-10-04 UTC</td><td>紹介や単なる言及</td><td class="wide">電話番号を案内する返信。<br>来店日：該当なし／確認日：2026-12-21<br>同定：前回レポートから引継ぎ<br>留保：予約体験の評価ではない。<br> <a class="ext" href="https://x.com/satoshoco/status/1709583268574843042">https://x.com/satoshoco/status/1709583268574843042</a> </td></tr>
+<tr><td>過去／2023-05-20 UTC</td><td>紹介や単なる言及</td><td class="wide">オープン告知記事。<br>来店日：該当なし／確認日：2026-12-21<br>同定：前回レポートから引継ぎ<br>留保：2023年の情報。<br> <a class="ext" href="https://x.com/shinjukuku2shin/status/1659755932258304003">https://x.com/shinjukuku2shin/status/1659755932258304003</a> </td></tr>
+</tbody></table>
+</section>
+<section id="instagram"><h2>Instagram（公式）</h2>
+<dl class="props"><div><dt>アカウント</dt><dd><a class="ext" href="https://www.instagram.com/sushi.koruri/">@sushi.koruri</a></dd></div><div><dt>取得状況</dt><dd>2026-12-28 08:38〜08:39 JST 未ログインでブラウザ取得</dd></div><div><dt>フォロワー数</dt><dd>476人（前回477人、-1人）</dd></div><div><dt>投稿数</dt><dd>283件（変化なし）</dd></div><div><dt>最新投稿</dt><dd>2026年11月28日「兵庫県産の香箱蟹」リール（いいね7）。前回レポートでは同じ香箱蟹のリールを11月27日と記録していましたが、今回の取得データでは11月28日です。</dd></div><div><dt>それ以前の投稿</dt><dd>11/10 太刀魚（いいね4）、10/30 小肌（いいね6）</dd></div><div><dt>固定投稿</dt><dd>2023/6/1 オープン告知、2023/9/14 リール</dd></div></dl><p>12/21以降の新規投稿はありません。最新投稿から30日が経過しています。投稿内のランチ営業日は水金のみで、公式サイト・食べログ・一休の水〜金および土曜とは異なります。</p>
+</section>
+<section id="proscons"><h2>強みと課題</h2>
+<table><thead><tr><th>区分</th><th>内容</th></tr></thead><tbody>
+<tr><td>強み</td><td>Googleマップ4.8（18件）、一休4.50（8件）、食べログ項目別4.12〜4.22。大将とソムリエによるペアリング、隣店のワインショップとの連携。</td></tr>
+<tr><td>課題</td><td>本日始まった年末期間の営業案内の矛盾、Googleマップ・Instagramのランチ曜日、ホットペッパーの価格差、席数・経歴表記の不一致、Instagramの更新停滞。</td></tr>
+</tbody></table>
+</section>
+<section id="recs"><h2>改善提案</h2>
+<ul><li>【緊急・本日中】一休とホットペッパーの「12/28〜1/4休業」を、食べログにある予約者限定の臨時営業と照らし合わせて修正し、一休の誤った曜日も直す。食べログ（12/28〜31）と一休（12/28〜30）の年末コースの対象日も揃える。</li><li>【最優先・今週中】ホットペッパーの日本酒ペアリング付き厳選コース（30,000円）と、一休・食べログ（34,800円）の価格差を解消する。</li><li>【優先】GoogleマップとInstagramのランチ営業日を、修正済みの一休・公式サイトに合わせる。</li><li>【優先】席数・経歴・仕入れ表現を統一し、Instagramの固定投稿を最新の営業案内に差し替える。</li></ul>
+</section>
+<section id="gaps"><h2>取得不可・要確認</h2>
+<ul><li>食べログ「お店の特長ワード」：管理画面専用のため未確認。</li><li>一休.com：ランチ側のプランは開いていないため未確認。</li><li>実際の年末年始営業：公開ページ間で記載が異なり、店舗への確認はしていないため未確認。</li><li>ヒトサラ・TripAdvisor：店舗ページを特定できず未確認。</li><li>OZmall：前回は503で停止していましたが、今回はレストランのトップページを取得できました（12/28 08:41 JST、HTTP 200）。店舗別ページは検索で特定できず、検索ページはHTTP 403だったため、店舗の掲載有無は未確認です。</li><li>PayPayグルメ：店舗ページを特定できず、検索ページへの接続もできなかったため未確認です。掲載なしとは判定していません。</li><li>X：補足検索は各期間の先頭ページのみです。12/25 UTCの新着投稿は店名のみで、添付内容は未確認です。</li></ul>
+</section>
+<section id="sources"><h2>主な出典</h2>
+<div class="sources"><a href="https://sushi-koruri.com/"><span class="site">公式サイト</span><span class="title">鮨こるり 公式ページ</span></a><a href="https://tabelog.com/tokyo/A1309/A130902/13285110/"><span class="site">食べログ</span><span class="title">鮨こるり（13285110）</span></a><a href="https://restaurant.ikyu.com/121872/"><span class="site">一休.com</span><span class="title">鮨こるり（121872）</span></a><a href="https://www.hotpepper.jp/strJ003648835/"><span class="site">ホットペッパー</span><span class="title">鮨こるり（strJ003648835）</span></a><a href="https://r.gnavi.co.jp/47xg1fv10000/"><span class="site">楽天ぐるなび</span><span class="title">鮨こるり（47xg1fv10000）</span></a><a href="https://retty.me/area/PRE13/ARE6/SUB603/100001709775/"><span class="site">Retty</span><span class="title">鮨こるり</span></a><a href="https://yoyaku.toreta.in/koruri"><span class="site">トレタ</span><span class="title">鮨こるり 予約ページ</span></a><a href="https://www.instagram.com/sushi.koruri/"><span class="site">Instagram</span><span class="title">@sushi.koruri</span></a><a href="https://x.com/dchapk/status/2004839675995787693"><span class="site">X</span><span class="title">@dchapk 2025-12-27</span></a><a href="https://x.com/wwwwwwwwachi/status/2058672619998900468"><span class="site">X</span><span class="title">@wwwwwwwwachi 2026-05-24</span></a><a href="https://x.com/yysystem_dev/status/1989473800480841801"><span class="site">X</span><span class="title">@yysystem_dev 2025-11-14</span></a><a href="https://x.com/Dai_Kanemori/status/1924467009158631711"><span class="site">X</span><span class="title">@Dai_Kanemori 2025-05-19</span></a><a href="https://x.com/makitovic/status/1703037450388705721"><span class="site">X</span><span class="title">@makitovic 2023-09-16</span></a></div><div class="sources"><a href="https://x.com/gawrsh_mai_luv/status/2136504555382968564"><span class="site">X</span><span class="title">@gawrsh_mai_luv 2026-12-25</span></a></div>
+</section>
+</main>
+<footer class="foot">グルメサイト週次レポート（マルゴ四谷・こるり・マルゴ新宿 週報）</footer>
+</div>
+</body>
+</html>
