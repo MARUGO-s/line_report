@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const path=new URL('../public/jnm/store-budget.js',import.meta.url);
-const api=fs.existsSync(path)?vm.runInNewContext(fs.readFileSync(path,'utf8')+'; StoreBudget',{URLSearchParams}):{};
+const page=fs.readFileSync(new URL('../public/jnm/jnl2txt.html',import.meta.url),'utf8');
+const source=page.split('<script id="journal-store-budget">')[1]?.split('</script>')[0];
+assert.ok(source,'店舗比較のスクリプトをJournalに同梱');
+const api=vm.runInNewContext(source+'; StoreBudget',{URLSearchParams});
 test('期間と月跨ぎの手動日予算',async()=>{
  assert.equal(typeof api.period,'function');
  const p=api.period('2027-01-01','week');
