@@ -2225,6 +2225,7 @@
           <button id="namedHistoryBtn" type="button" class="btn btn-secondary tool-btn"><span class="tool-icon">📄</span>専用PDF履歴（予約者名を含む）</button>
           <a id="aiUsageBtn" class="btn btn-secondary tool-btn" href="./ai-usage.html" hidden style="text-decoration:none;text-align:center;">AI使用量（管理者）</a>
           <button id="journalTrashBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">🗑️</span>ゴミ箱・復元</button>
+          <button id="storeBudgetBtn" class="btn btn-secondary tool-btn" hidden>店舗別 売上と予算</button>
           <button id="crossStoreSummaryBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📊</span>店舗横断サマリー（管理者）</button>
           <button id="allowedEmailsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📧</span>許可アドレス（管理者）</button>
           <button id="accessEventsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📜</span>アクセス履歴（管理者）</button>
@@ -2839,6 +2840,8 @@ function updateCrossStoreSummaryButton() {
   btn.hidden = !isFullAdminSession();
 }
 function updateAdminOnlyToolButtons() {
+  const comparison=document.getElementById('storeBudgetBtn');
+  if(comparison && typeof budgetAccess==='function') comparison.hidden=!budgetAccess();
   updateCrossStoreSummaryButton();
   const aiUsageBtn = document.getElementById('aiUsageBtn');
   if (aiUsageBtn) aiUsageBtn.hidden = !isFullAdminSession();
@@ -21384,6 +21387,7 @@ async function postAiAnswerToMtalk(button, question, answer) {
 // BEGIN named PDF
 var namedEpoch, namedPanel;
 function invalidateNamedPdf() {
+  if(typeof StoreBudget!=='undefined') StoreBudget.close();
   namedEpoch = {};
   namedPanel?.close();
 }
@@ -22221,6 +22225,23 @@ window.addEventListener('afterprint', () => {
     delete d.dataset.wasClosed;
   });
 });
+</script>
+<script src="./store-budget.js"></script>
+<script>
+const budgetBtn=document.getElementById('storeBudgetBtn');
+function budgetAccess(){return !!getAdminToken() && !!authRole && !MTALK_EMBED;}
+budgetBtn.hidden=!budgetAccess();
+budgetBtn.onclick=()=>{
+  if(!budgetAccess())return;
+  const session=namedScope(), scope=authStoreScope, role=authRole;
+  const stores=new Map();
+  for(const s of listJournalStores()){
+    const key=s.store_key.toLowerCase();
+    if(key && (!scope || key===scope.toLowerCase()))stores.set(key,{...s,store_key:key});
+  }
+  StoreBudget.open([...stores.values()],url=>adminApiFetch(url,{method:'GET'}),
+    ()=>budgetAccess() && role===authRole && scope===authStoreScope && session.sameSession() && session.epoch===namedEpoch);
+};
 </script>
 </body>
 </html>
