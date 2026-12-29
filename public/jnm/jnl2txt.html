@@ -22267,10 +22267,15 @@ const StoreBudget = (() => {
     if(!Number.isSafeInteger(gross)) throw Error('amount');
     return gross;
   }
+  function priorMonth(p) {
+    return p.mode==='month' ? period(`${Number(p.from.slice(0,4))-1}${p.from.slice(4)}`,'month') : null;
+  }
   function total(rows) {
+    const prior=sum(rows.map(r=>r.prior));
     const actual=sum(rows.map(r=>r.actual)), goal=sum(rows.map(r=>r.goal));
     const diff=actual!==null && goal!==null ? actual-goal : null;
-    return {actual,goal,diff,rate:diff!==null && goal>0 ? actual/goal*100 : null};
+    const yoy=actual!==null && prior>0 ? actual*100/prior : null;
+    return {actual,goal,diff,prior,yoy,rate:diff!==null && goal>0 ? actual/goal*100 : null};
   }
   let panel;
   function close() { panel?.close(); panel?.remove(); panel=null; }
@@ -22286,10 +22291,12 @@ const StoreBudget = (() => {
     *{box-sizing:border-box}section{padding:clamp(12px,3vw,32px);font:14px/1.5 'Hiragino Sans','Yu Gothic',sans-serif;font-variant-numeric:tabular-nums;--line:var(--border,#e5dfd4)}
     header,nav,.tools,.tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}header,nav{justify-content:space-between}h2{margin:0;font-size:clamp(17px,3vw,23px)}nav{margin:16px 0}button,input{min-height:44px;min-width:44px;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 10px;cursor:pointer}button:hover{border-color:#ad823c}button[aria-pressed=true]{background:#855915;color:white;border-color:transparent}.tabs button{padding:0 17px}input{width:150px}small,p{color:var(--text-2,#6b645a)}p{margin:10px 0}table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:right}th,td{padding:16px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th:first-child{text-align:left}thead{font-size:12px;color:var(--text-2,#6b645a)}tbody td:nth-child(2){font-weight:650}tbody tr:first-child{background:color-mix(in srgb,#c09746 13%,transparent);font-weight:bold}strong{font-size:17px;color:#148163}.bad{color:#ce3636}i{display:block;background:var(--line);height:5px;margin-top:5px;border-radius:3px;overflow:hidden}i b{display:block;height:100%;background:currentColor}small{display:block;font-weight:400}
     @media(max-width:740px){thead{display:none}tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 8px;border-bottom:1px solid var(--line)}td,th{display:block;border:0;padding:0}td:nth-child(4){grid-area:1/2}td:nth-child(2),td:last-child{text-align:left}td:not(:nth-child(4)):before{content:attr(data-label)' ';font-size:11px;font-weight:400;color:var(--text-2,#6b645a)}td:last-child{grid-column:1/-1}.tools{gap:4px}.tools input{width:139px;padding:0 2px}.tools button{padding:0 5px}.tabs{flex:1 0 100%;flex-wrap:nowrap}.tabs button{flex:1;padding:0 4px}.tools{width:100%;justify-content:space-between}p{font-size:12px;text-wrap:pretty}}
+    .prior[hidden]{display:none}.up{color:#107558}.ratio{font-weight:700}
+    @media(max-width:740px){td:nth-child(5){grid-column:1/-1;text-align:left}td:nth-child(6){text-align:left}td:nth-child(7){grid-column:2;text-align:right}td:nth-child(6)::before,td:nth-child(7)::before{display:block}}
     </style><section><header><h2>店舗別 売上と予算</h2><button id="close">閉じる</button></header>
     <nav><div class="tabs"><button data-mode="month">月別</button><button data-mode="week">週別</button><button data-mode="day">日別</button></div>
     <div class="tools"><button id="back" aria-label="前の期間">‹</button><input type="date" aria-label="基準日" min="2000-01-01" max="2099-12-31"><button id="next" aria-label="次の期間">›</button><button id="now">今日</button></div></nav>
-    <p role="status"></p><table><thead><tr><th>店舗</th><th>売上</th><th>予算</th><th>予算達成率</th><th>予算差額</th></tr></thead><tbody></tbody></table>
+    <p role="status"></p><table><thead><tr><th>店舗</th><th>売上</th><th>予算</th><th>予算達成率</th><th>予算差額</th><th class="prior">前年同月売上</th><th class="prior">前年同月比</th></tr></thead><tbody></tbody></table><small id="basis"></small>
     <p>達成率 ＝ 売上 ÷ 期間予算。週は月曜〜日曜。進行中の期間も予算は全期間分です。</p><small>「—」は未登録・取得不可・計算対象外。未取得分を0円として合計しません。</small></section>`;
     const $=s=>root.querySelector(s), body=$('tbody'), date=$('input');
     const today=()=>iso(new Date(Date.now()+9*3600000));
@@ -22311,13 +22318,24 @@ const StoreBudget = (() => {
         bar.style.width=Math.max(0,Math.min(rate,100))+'%';track.append(bar);num.append(track);td.append(num);
       }
       cell('予算差額',(diff>0?'+':'')+money(diff),diff<0);
+      if(mode==='month') {
+        const {prior,yoy}=values;
+        cell('前年同月売上',money(prior),prior<0);
+        const text=yoy===null?'—':yoy<100 && yoy>=99.95?'<100%':yoy.toFixed(1)+'%';
+        const ratio=cell('前年同月比',text,yoy!==null && yoy<100);
+        ratio.classList.add('ratio');
+        if(yoy>=100)ratio.classList.add('up');
+      }
     }
     async function load() {
       const id=++version;
       body.replaceChildren();
+      $('#basis').textContent='';
+      for(const th of root.querySelectorAll('.prior'))th.hidden=mode!=='month';
       if(!valid())return close();
       if(!date.value || !date.validity.valid){$('p').textContent='基準日を選択してください';return}
-      const p=period(date.value,mode);
+      const p=period(date.value,mode), prior=priorMonth(p);
+      if(prior)$('#basis').textContent=`前年同月比 ＝ 売上 ÷ ${prior.from.slice(0,7)}の月間売上。月途中も前年は月全体です。`;
       const label=(sample?'サンプルデータ ｜ ':'')+p.from+(p.from===p.to?'':' 〜 '+p.to);
       for(const b of root.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
       const active=()=>id===version && d.open && panel===d && valid();
@@ -22328,7 +22346,12 @@ const StoreBudget = (() => {
         rows.push(...await Promise.all(stores.slice(i,i+3).map(async s=>{
           const k=s.store_key;
           const [a,b]=await Promise.allSettled([sales(k,p,get),budget(k,p,get)]);
-          return {name:s.store_name,actual:a.value??null,goal:b.value??null,note:[a.status==='rejected'?'売上取得不可':a.value===null?'売上未登録':'',b.status==='rejected'?'予算取得不可':b.value===null?'予算未設定':''].filter(Boolean).join('・')};
+          let last=null, warning='';
+          if(prior && active()) {
+            try { last=await sales(k,prior,get); }
+            catch { warning='前年売上取得不可'; }
+          }
+          return {name:s.store_name,prior:last,actual:a.value??null,goal:b.value??null,note:[warning,a.status==='rejected'?'売上取得不可':a.value===null?'売上未登録':'',b.status==='rejected'?'予算取得不可':b.value===null?'予算未設定':''].filter(Boolean).join('・')};
         })));
       }
       if(!active())return;
@@ -22343,7 +22366,7 @@ const StoreBudget = (() => {
     $('#close').onclick=close;d.onclose=()=>{if(panel===d)close()};
     document.body.append(d);d.showModal();date.value=today();load();
   }
-  return {period,budget,sales,total,open,close};
+  return {period,priorMonth,budget,sales,total,open,close};
 })();
 </script>
 <script>

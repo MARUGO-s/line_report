@@ -27,6 +27,19 @@ test('店舗・期間の照合、未登録と0円、合計比率',async()=>{
  assert.equal(api.total([{actual:0,goal:0}]).rate,null);
  assert.equal(api.total([{actual:null,goal:50}]).rate,null);
 });
+test('前年同月売上と合計比率、欠損・ゼロ',async()=>{
+ const p=api.period('2025-02-10','month');
+ assert.equal(typeof api.priorMonth,'function');
+ assert.equal(api.priorMonth(p).to,'2024-02-29');
+ assert.equal(api.priorMonth(api.period('2024-02-29','month')).to,'2023-02-28');
+ assert.equal(api.priorMonth(api.period('2026-01-01','week')),null);
+ const items=[{actual:150,prior:100},{actual:50,prior:300}];
+ assert.equal(api.total(items).yoy,50);
+ assert.equal(api.total(items).prior,400);
+ for(const prior of [null,0,-1]) assert.equal(api.total([{actual:20,prior}]).yoy,null);
+ assert.equal(api.total([{actual:0,prior:100}]).yoy,0);
+ assert.equal(api.total([...items,{actual:0,prior:null}]).yoy,null);
+});
 test('Journal から開く',()=>{
  const html=fs.readFileSync(new URL('../public/jnm/jnl2txt.html',import.meta.url),'utf8');
  assert.ok(html.includes('id="storeBudgetBtn"') && html.includes('StoreBudget.open('));
