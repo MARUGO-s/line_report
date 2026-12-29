@@ -1556,7 +1556,13 @@ function julyBookingChat(withPos) {
   Object.assign(env, {
     Date: class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-07-25T12:00:00+09:00'])); } },
     aiChatHistory: [], document: { getElementById: () => input, querySelectorAll: () => [] },
-    beginAiChatRun: () => ({ storeKey: env.STORE_KEY }), isCurrentAiChatRun: () => true, finishAiChatRun() {},
+    activeAiChatRun: null,
+    beginAiChatRun() {
+      env.activeAiChatRun = { storeKey: env.STORE_KEY };
+      return env.activeAiChatRun;
+    },
+    isCurrentAiChatRun: run => run === env.activeAiChatRun,
+    finishAiChatRun(run) { if (run === env.activeAiChatRun) env.activeAiChatRun = null; },
     appendAiChatMessage: (role, text, meta) => messages.push({ role, text, ...meta }),
     appendAiChatLoading() {}, removeAiChatLoading() {}, classifyJournalChatIntentClient: () => 'data',
     AI_CHAT_PREFLIGHT_TOTAL_TIMEOUT_MS: 10000, createAiChatPreflightBudget: () => ({ run: fn => fn() }),
@@ -4592,6 +4598,8 @@ test('same-store report replacement invalidates report and chat runs and release
     activeAiReportRun: null,
     aiChatRunGeneration: 0,
     activeAiChatRun: null,
+    namedEpoch: {},
+    getAdminToken: () => 'synthetic-journal-session',
     aiChatHistory: [{ role: 'user', content: 'old question' }],
     AbortController,
     hideCount: 0,
@@ -4606,6 +4614,7 @@ test('same-store report replacement invalidates report and chat runs and release
     'beginAiReportRun',
     'isCurrentAiReportRun',
     'cancelActiveAiChatRun',
+    'namedScope',
     'beginAiChatRun',
     'isCurrentAiChatRun',
     'abortAiRunsForReportChange',
