@@ -2222,6 +2222,7 @@
           <button id="forecastHistoryMainBtn" class="btn btn-secondary tool-btn">予測履歴・MAPE</button>
           <button id="aiHistoryBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">🤖</span>AI分析履歴</button>
           <button id="aiChatPdfHistoryBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">💬</span>AIチャットPDF履歴</button>
+          <button id="namedHistoryBtn" type="button" class="btn btn-secondary tool-btn"><span class="tool-icon">📄</span>専用PDF履歴（予約者名を含む）</button>
           <a id="aiUsageBtn" class="btn btn-secondary tool-btn" href="./ai-usage.html" hidden style="text-decoration:none;text-align:center;">AI使用量（管理者）</a>
           <button id="journalTrashBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">🗑️</span>ゴミ箱・復元</button>
           <button id="crossStoreSummaryBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📊</span>店舗横断サマリー（管理者）</button>
@@ -2869,6 +2870,7 @@ function updateStoreScopeBadge() {
   updateAdminOnlyToolButtons();
 }
 function setAuthUiState(ok) {
+  invalidateNamedPdf();
   // ログイン状態が変わったら前の接続で表示した予約者名を残さない。
   document.querySelectorAll('#aiChatMessages .reservation-local-names').forEach(row => row.remove());
   const stateEl = document.getElementById('authState');
@@ -2888,6 +2890,7 @@ function setAuthUiState(ok) {
   updateStoreScopeBadge();
 }
 async function refreshAuthScope() {
+  invalidateNamedPdf();
   authStoreScope = null;
   authScopeKind = null;
   authRole = null;
@@ -2953,6 +2956,7 @@ async function applySelectedStore(nextKey, opts) {
   }
   if (!key) key = authStoreScope || 'bistrocavacava';
   const changed = key !== STORE_KEY;
+  if (changed) invalidateNamedPdf();
   STORE_KEY = key;
   updateFoodcourtBoostHelpVisibility(key);
   persistStoreKey(key);
@@ -11369,6 +11373,7 @@ function beginAiChatRun() {
   cancelActiveAiChatRun('superseded');
   const run = {
     generation: aiChatRunGeneration,
+    answerScope: namedScope(),
     storeKey: String(STORE_KEY || '').trim().toLowerCase(),
     reportGeneration: currentReportGeneration,
     reportData: currentReport,
@@ -11380,6 +11385,7 @@ function beginAiChatRun() {
 
 function isCurrentAiChatRun(run) {
   return !!run && activeAiChatRun === run && run.generation === aiChatRunGeneration &&
+    run.answerScope.epoch === namedEpoch && run.answerScope.sameSession() &&
     run.storeKey === String(STORE_KEY || '').trim().toLowerCase() &&
     run.reportGeneration === currentReportGeneration && run.reportData === currentReport;
 }
@@ -12243,6 +12249,7 @@ function toggleAiChat() {
 
 /** 会話履歴と表示をクリア（パネルは開いたまま） */
 function resetAiChat() {
+  invalidateNamedPdf();
   cancelActiveAiChatRun('reset');
   aiChatHistory = [];
   resetAiChatKpiAssumptionOverrides();
@@ -14503,7 +14510,7 @@ function reservationDisplayNames(data, question) {
     });
     if (facts.truncated) lines.push('表示上限のため一部のみ掲載');
   }
-  return lines.length ? '予約者名（この画面のみ・期間ごとの仮名）\n' + lines.join('\n') : '';
+  return lines.length ? '予約者名（期間ごとの仮名・PDFと専用履歴の保存対象）\n' + lines.join('\n') : '';
 }
 
 function formatReservationFactsForAi(facts, indent = '') {
@@ -20373,7 +20380,8 @@ async function sendAiChat() {
     signal: chatRun.controller?.signal || null
   };
   const finishChatUi = () => {
-    if (!isCurrentAiChatRun(chatRun)) return false;
+    // 認証失効時も、自分が保持している入力ロックだけ解除する。
+    if (activeAiChatRun !== chatRun) return false;
     finishAiChatRun(chatRun);
     input.disabled = false;
     sendBtn.disabled = false;
@@ -20986,7 +20994,7 @@ ${localReply}`;
           question: msg,
           mode: result.mode || '',
           provider: result.provider || result.orchestration?.synthesizer || result.model || 'openai'
-        }, reservationDisplayNames(verifiedData, msg));
+        }, reservationDisplayNames(verifiedData, msg), chatRun.answerScope);
         aiChatHistory.push({ role: 'assistant', content: reply });
       } else {
         const errDetail = result.error || `HTTP ${res.status}`;
@@ -21099,7 +21107,9 @@ function buildAiChatQuestionThread() {
   return lines.join('\n\n');
 }
 
-function appendAiChatMessage(role, text, meta, localNames = '') {
+function appendAiChatMessage(role, text, meta, localNames = '', answerScope = activeAiChatRun?.answerScope) {
+  if (role !== 'user' && answerScope && (answerScope.epoch !== namedEpoch ||
+      answerScope.store !== STORE_KEY || !answerScope.sameSession())) return;
   const container = document.getElementById('aiChatMessages');
   const div = document.createElement('div');
   div.className = role === 'user' ? 'ai-msg-user' : 'ai-msg-ai';
@@ -21132,7 +21142,7 @@ function appendAiChatMessage(role, text, meta, localNames = '') {
       });
       div.appendChild(row);
     }
-    // DOM専用。PDF・M-talk・次の会話履歴には本文だけを渡す。
+    // 対応表は専用PDFのみに結合し、会話やトークには渡さない。
     if (localNames && !MTALK_EMBED) {
       const names = document.createElement('div');
       names.className = 'reservation-local-names';
@@ -21154,7 +21164,13 @@ function appendAiChatMessage(role, text, meta, localNames = '') {
       pdfBtn.type = 'button';
       pdfBtn.className = 'ai-msg-pdf-btn';
       pdfBtn.textContent = '📄 PDFにする';
-      pdfBtn.onclick = () => saveAndOpenAiChatMessagePdf(pdfMeta.question, text, pdfMeta);
+      const scope = answerScope || namedScope();
+      pdfBtn.onclick = () => {
+        if (!pdfBtn.isConnected || !namedAllowed(scope) || (pdfMeta.scopeStoreKey && pdfMeta.scopeStoreKey !== scope.store)) {
+          alert('店舗・ログイン状態を確認し、回答を開き直してください。'); return;
+        }
+        namedPreview(scope, pdfMeta.question || '(質問未記録)', text + (localNames ? '\n\n' + localNames : ''), false);
+      };
       div.appendChild(pdfBtn);
     }
 
@@ -21365,36 +21381,142 @@ async function postAiAnswerToMtalk(button, question, answer) {
   }
 }
 
-async function saveAiChatPdfHistory(question, answer, meta) {
-  const q = String(question || '').trim() || '(質問未記録)';
-  const a = String(answer || '').trim();
-  if (!a) throw new Error('回答が空のため保存できません');
-  const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  await adminApiFetch('/pos-journals/chat-pdf-history', {
-    method: 'POST',
-    body: JSON.stringify({
-      id,
-      store_key: STORE_KEY,
-      question: q,
-      answer: a,
-      mode: meta && meta.mode ? String(meta.mode) : '',
-      provider: meta && meta.provider ? String(meta.provider) : ''
-    })
-  });
-  return id;
+// BEGIN named PDF
+var namedEpoch, namedPanel;
+function invalidateNamedPdf() {
+  namedEpoch = {};
+  namedPanel?.close();
 }
-
-async function saveAndOpenAiChatMessagePdf(question, answer, meta) {
-  try {
-    showSaveStatus('AIチャット回答をクラウド保存中…');
-    await saveAiChatPdfHistory(question, answer, meta || {});
-    finishSaveStatus('PDF用にクラウド保存しました');
-  } catch (err) {
-    console.warn('saveAiChatPdfHistory error:', err);
-    finishSaveStatus('クラウド保存に失敗しました（PDF表示は続行）', true);
+function namedScope() {
+  const session = getAdminToken();
+  return { store: STORE_KEY, epoch: namedEpoch, sameSession: () => !!session && session === getAdminToken() };
+}
+function namedAllowed(scope) {
+  return !MTALK_EMBED && scope.epoch === namedEpoch && scope.store === STORE_KEY && scope.sameSession()
+    && (!authStoreScope || authStoreScope.toLowerCase() === scope.store)
+    && listJournalStores().some(s => s.store_key.toLowerCase() === scope.store);
+}
+function namedElement(parent, tag, text, cls = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = cls;
+  return parent.appendChild(node);
+}
+function namedOpen(scope) {
+  namedPanel?.close();
+  const view = document.getElementById('reportView');
+  view.replaceChildren();
+  const nav = namedElement(view, 'div', '', 'rv-nav');
+  nav.style.flexWrap = 'wrap';
+  nav.style.height = 'auto';
+  const doc = namedElement(view, 'div', '', 'named-pdf ai-chat-pdf-doc');
+  doc.style.cssText = 'background:white;color:#191919;overflow-wrap:anywhere;max-width:850px;margin:auto;padding:1.5em;line-height:1.65';
+  const controller = new AbortController();
+  function current() { return namedPanel === panel && doc.isConnected && namedAllowed(scope); }
+  function close() {
+    if (namedPanel !== panel) return;
+    namedPanel = null;
+    controller.abort();
+    if (!doc.isConnected) return;
+    view.replaceChildren(); view.hidden = true;
+    document.body.classList.remove('report-open');
   }
-  openAiChatMessagePdfView(answer, question);
+  function action(label, run, parent = nav) {
+    const btn = namedElement(parent,'button',label,'rv-btn rv-btn-secondary');
+    btn.type = 'button';
+    btn.onclick = () => { if (!current()) return close(); if (!btn.disabled) return run(btn); };
+    return btn;
+  }
+  const panel = { doc, action, current, close, signal: controller.signal };
+  namedPanel = panel;
+  action('閉じる',close);
+  view.hidden = false;
+  view.scrollTop = 0;
+  document.body.classList.add('report-open');
+  return panel;
 }
+function namedSafe(value) {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const inspect = s => s.normalize('NFKC').replace(/\p{Cf}/gu,'');
+  const text = inspect(value);
+  const secret = /(?:(?:認証コード|暗証番号)\d|\b(?:bearer|basic)\s+\S+|(?:password|passwd|token|secret|api[_ -]?key|authorization|cookie|パスワード|トークン|APIキー|認証コード|暗証番号|session[_ -]?id|x-admin-token)["']?\s*(?:[:=：]|は|\s+\S)|\b(?:sk-|AIza|gh[pousr]_|github_pat_|sb_secret_|xox[baprs]-|AKIA|eyJ)[\w.-]{8,}|-----BEGIN [\w ]*PRIVATE KEY)/i;
+  return !secret.test(text) && !text.includes(inspect(getAdminToken()));
+}
+function namedPreview(scope, question, answer, archived) {
+  if (!namedAllowed(scope)) return;
+  if (![question,answer].every(namedSafe)) {
+    alert('認証情報の可能性がある内容や空欄はPDF・履歴に保存できません。'); return;
+  }
+  const p = namedOpen(scope);
+  namedElement(p.doc,'h1',`AIチャット分析結果 ｜ ${scope.store}`,'r-title').style.color = '#111';
+  namedElement(p.doc,'p',`出力日時 ${new Date().toLocaleString('ja-JP')}`,'r-meta').style.cssText = 'color:#444;opacity:1';
+  const box = namedElement(p.doc,'div','','ai-chat-pdf-question');
+  box.style.cssText = 'margin:16px 0 24px;padding:14px 16px;border:1px solid #c8c8c8;border-radius:8px;background:#f7f7f7;color:#1a1a1a';
+  const labelStyle = 'font-size:12px;font-weight:700;color:#444;margin-bottom:6px';
+  namedElement(box,'div','質問','ai-chat-pdf-label').style.cssText = labelStyle;
+  namedElement(box,'div',question).style.whiteSpace = 'pre-wrap';
+  namedElement(p.doc,'div','回答','ai-chat-pdf-label').style.cssText = labelStyle;
+  // simpleMarkdown は入力の山括弧をエスケープしてから固定の装飾タグだけを生成する。
+  namedElement(p.doc,'div','','ai-chat-pdf-answer').innerHTML = simpleMarkdown(answer);
+  p.action(archived ? '再PDF化 / 印刷' : 'PDFのみ / 印刷', () => window.print());
+  p.action('テーマ切替', () => window.toggleAppTheme()).className += ' theme-toggle-btn';
+  if (archived || authStoreScope) return;
+  p.action('予約者名を含め店舗の共通履歴に保存', async btn => {
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    try {
+      const receipt = await adminApiFetch('/pos-journals/chat-pdf-history/archive-only', {
+        method:'POST', redirect:'error', referrerPolicy:'no-referrer', signal:p.signal,
+        body:JSON.stringify({store_key:scope.store,question,answer,pdf_archive_only:true})
+      });
+      if (receipt?.ok !== true || !receipt.id) throw Error();
+      if (p.current()) btn.textContent = '専用履歴に保存済み（PDF保存は印刷から）';
+    } catch {
+      if (p.current()) btn.textContent = '保存未確認・再送なし（専用履歴を確認）';
+    }
+  });
+}
+async function namedHistory(id = '') {
+  const scope = namedScope();
+  if (!namedAllowed(scope)) return alert('店舗とログイン状態をご確認ください。');
+  const p = namedOpen(scope);
+  namedElement(p.doc,'h1',`専用PDF履歴 ｜ ${scope.store}`,'r-title');
+  const status = namedElement(p.doc,'p','読み込み中…');
+  try {
+    const params = new URLSearchParams({store_key:scope.store,pdf_archive_only:'1'});
+    if (id) params.set('id',id);
+    const result = await adminApiFetch('/pos-journals/chat-pdf-history' + (id ? '/item?' : '?') + params, {
+      method:'GET',maxAttempts:1,cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:p.signal
+    });
+    if (!p.current()) return p.close();
+    if (result?.ok !== true || result.store_key !== scope.store) throw Error();
+    const valid = row => row && !row.deleted_at && (!row.store_key || row.store_key === scope.store)
+      && (!row.store_partition_key || row.store_partition_key === scope.store)
+      && [row.id,row.question,row.answer].every(namedSafe) && /^[\w.:-]{1,160}$/.test(row.id);
+    if (id) {
+      const row = result.item;
+      if (!valid(row) || row.id !== id) throw Error();
+      return namedPreview(scope,row.question,row.answer,true);
+    }
+    if (!Array.isArray(result.items) || result.trash) throw Error();
+    status.textContent = result.items.length ? '直近100件まで。内容はAIに自動送信されません。' : '履歴はありません。';
+    for (const row of result.items) {
+      if (!valid(row)) { namedElement(p.doc,'p','表示できない記録です'); continue; }
+      const date = new Date(row.created_at);
+      const line = namedElement(p.doc,'p',`${isNaN(+date) ? '' : date.toLocaleString('ja-JP')}　${row.question.slice(0,80)}　`);
+      p.action('開く',()=>namedHistory(row.id),line);
+    }
+  } catch {
+    if (p.current()) status.textContent = '専用履歴を取得できませんでした。店舗・権限をご確認ください。';
+  }
+}
+const namedHistoryBtn = document.getElementById('namedHistoryBtn');
+if (namedHistoryBtn) {
+  if (MTALK_EMBED) namedHistoryBtn.remove();
+  else namedHistoryBtn.onclick = () => namedHistory();
+}
+window.addEventListener('pagehide',invalidateNamedPdf);
+// END named PDF
 
 /** チャットの1回答をそのまま #reportView に印刷用レイアウトで開く（window.print()でPDF保存可能） */
 function openAiChatMessagePdfView(text, question) {
