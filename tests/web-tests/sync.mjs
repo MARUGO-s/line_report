@@ -7,6 +7,7 @@ try {
  console.log('Chrome',browser.version());
  const failures=[];
  function check(name,ok){console.log(name,ok?'PASS':'FAIL');if(!ok)failures.push(name)}
+ let gross=333,actual=123456;
  let salesAttempts=0,localRole=false;
  const ctx=await browser.newContext({serviceWorkers:'block'});
  ctx.setDefaultTimeout(4000);
@@ -15,13 +16,14 @@ try {
  const base={ok:true,version:1,owner:'a'.repeat(64),scope:'b'.repeat(64)},revision='c'.repeat(64);
  const key=Buffer.alloc(32,7).toString('base64');
  const download='/pos-journals/download?store_key=a&id=123';
+ let stores=['a'];
  let access=200,verify=200,hold=null,denyRead=false,modeOverride='',indexed=true;
  let bookingStatus=200,bookingHold,verifyCount=0,accessCount=0;
  await ctx.addInitScript(()=>{
    if(location.origin!=='https://fixture.invalid')return;
    localStorage.setItem('jnl2txt_selected_store_v1','a');
    window.LINE_REPORT_AUTH={getToken:()=>window.loggedOut?'':'synthetic'};
-   window.LINE_REPORT_PAGES={adminApiUrl:p=>'/api'+p,STORE_NAMES:{a:'合成店'}};
+   window.LINE_REPORT_PAGES={adminApiUrl:p=>'/api'+p,STORE_NAMES:{a:'合成店',B:'第二店'}};
  });
  await ctx.route('**/*',async route=>{
    const req=route.request(),u=new URL(req.url());
@@ -41,24 +43,24 @@ try {
      return ++salesAttempts===1?route.fulfill({status:502,json:{error:'temporary'}}):route.fulfill({json:{totals:{gross_sales_yen:444}}});
    }
    if(path.endsWith('/sync-access'))accessCount++;
-   if(path.endsWith('/sync-access')){status=access;await hold;json=status===200?{...base,key,stores:['a']}:{error:'unavailable'}}
+   if(path.endsWith('/sync-access')){status=access;await hold;json=status===200?{...base,key,stores}:{error:status===503?'sync_unavailable':'unavailable'}}
    if(path.endsWith('/sync-index'))json={...base,items:indexed?[{path:download}]:[],next:null};
    if(path.endsWith('/sync-read')){
      if(denyRead)return route.fulfill({status:403,json:{error:'sync_denied'}});
      const {items}=req.postDataJSON();calls.push(...items);
      json={...base,items:items.map(({id,path,known})=>{
        if(modeOverride)return {id,[modeOverride]:true};
-       if(known===revision)return {id,revision,unchanged:true};
+       if(known===revision&&gross===333&&actual===123456)return {id,revision,unchanged:true};
        const p=new URL(path,origin).searchParams;
        let data={ok:true,store_key:'a',id:'123',bytes_base64:Buffer.from('SAMPLE-ORIGINAL').toString('base64')};
-       if(path.includes('/sales-summary'))data={ok:true,store_key:'a',from:p.get('from'),to:p.get('to'),totals:{gross_sales_yen:333}};
+       if(path.includes('/sales-summary'))data={ok:true,store_key:p.get('store_key'),from:p.get('from'),to:p.get('to'),totals:{gross_sales_yen:gross}};
        if(path.includes('/sales-summary'))data.series=['journal','manual','receipt'].map((source,i)=>({date:p.get('from').slice(0,8)+'0'+(i+1),source_by_field:{gross_sales_yen:source}}));
        if(path.includes('/day-detail'))data={ok:true,store_key:'a',date:p.get('date'),available:true,gross_sales_yen:333,guest_count:2,tax_yen:30,meals:[{label:'ランチ',amount:333}],products:[{name:'合成商品',qty:1,amount:333}]};
        if(path.startsWith('/pos-journals?'))data={ok:true,files:[{id:123,original_file_name:'fixture.txt'}]};
        if(path.includes('store-comparison')){
          const date=p.get('date'),mode=p.get('mode'),basis=p.get('basis');
          const period=awaitPeriod(date,mode,basis);
-         data={ok:true,date,mode,basis,...period,rows:[{store_key:'a',actual:123456,goal:230000,prior:100000,errors:[]}]};
+         data={ok:true,date,mode,basis,...period,rows:[{store_key:'a',actual,goal:230000,prior:100000,errors:[]}]};
        }
        return {id,revision,unchanged:false,data};
      })};
@@ -77,6 +79,39 @@ try {
  localRole=false;
  const api=await import('node:vm').then(vm=>vm.runInNewContext(html.split('<script id="journal-store-budget">')[1].split('</script>')[0]+';StoreBudget',{URLSearchParams}));
  function awaitPeriod(date,mode,basis){const p=api.period(date,mode),q=api.previous(p,basis);return {from:p.from,to:p.to,prior_from:q?.from??null,prior_to:q?.to??null}}
+
+ stores=['a','b'];
+ const fav=page.locator('#journalStar');
+ const reload=async()=>{await page.reload();await page.waitForFunction(()=>JournalSync.ready())};
+ await reload();await page.selectOption('#storeSelect','B');await fav.click();
+ const first=()=>page.locator('#storeSelect option').first().textContent();
+ assert.match(await first(),/^★.*第二店/);
+ await reload();assert.match(await first(),/^★.*第二店/);
+ await page.selectOption('#storeSelect','B');await fav.click();assert.doesNotMatch(await first(),/★/);
+ console.log('star priority, persistence, removal PASS');
+ await fav.click();await page.evaluate(()=>JournalSync.browse('2024-02'));
+ await page.evaluate(()=>setAuthUiState(false));
+ let resumeAccess;hold=new Promise(r=>resumeAccess=r);
+ const reqAccess=page.waitForRequest(r=>r.url().endsWith('/sync-access'));
+ await page.reload();await reqAccess;
+ assert.ok(await fav.isHidden());assert.ok(await page.locator('#journalResume').isHidden());
+ assert.equal(await page.locator('#storeSelect option').count(),0);
+ resumeAccess();hold=null;await page.waitForFunction(()=>JournalSync.ready());
+ assert.equal(await page.inputValue('#storeSelect'),'B');
+ assert.equal(await page.locator('dialog[open]').count(),0);
+ assert.equal(await page.locator('#journalResume input').inputValue(),'2024-02');
+ await page.locator('#journalResume').getByText(/333円/).waitFor();
+ const ownerA=base.owner;
+ await page.evaluate(()=>JournalSync.browse('2024-02'));
+ stores=['a'];await page.evaluate(()=>JournalSync.refresh());await page.waitForFunction(()=>JournalSync.ready());
+ assert.equal(await page.locator('dialog[open]').count(),0,'revoked store must not reopen');
+ stores=['a','b'];base.owner='f'.repeat(64);await reload();
+ assert.equal(await page.inputValue('#storeSelect'),'a');assert.doesNotMatch(await first(),/★/);
+ assert.ok(await page.locator('#journalResume').isHidden());
+ base.owner=ownerA;stores=['a'];await reload();
+ assert.equal(await page.inputValue('#storeSelect'),'a');assert.ok(await page.locator('#journalResume').isHidden());
+ console.log('safe inline re-entry, owner + permissions PASS');
+ stores=['a'];
  const probe=await ctx.newPage();
  const online=()=>probe.evaluate(()=>dispatchEvent(new Event('online')));
  const locked=async()=>assert.equal(await probe.evaluate(()=>JournalSync.ready()),false);
@@ -129,6 +164,18 @@ try {
    const rows=await new Promise(r=>{const q=db.transaction('entries').objectStore('entries').getAll();q.onsuccess=()=>r(q.result)});db.close();return rows.map(row=>({...row,cipher:Array.from(new Uint8Array(row.cipher))}));
  });
  const rows=await records();assert.ok(rows.length);
+ const stamp=()=>page.locator('#journalSyncStatus').textContent().then(v=>v.match(/最終同期成功 [^・]+JST/)?.[0]);
+ const size=()=>page.locator('#journalSyncSize').textContent();
+ await page.evaluate(()=>document.querySelector('#journalSettingsOpen').click());
+ await page.waitForFunction(n=>document.querySelector('#journalSyncSize')?.textContent.includes(n+' B'),rows.reduce((n,r)=>n+r.cipher.length,0));
+ assert.match(await size(),/暗号文.*概算/);
+ await page.locator('#journalSettingsClose').click();
+ const firstStamp=await stamp();assert.ok(firstStamp,'successful sync JST');
+ await page.evaluate(()=>{const Real=Date;window.Date=class extends Real{constructor(...args){super(...(args.length?args:[Real.now()+86400000]))}}});
+ modeOverride='removed';await page.evaluate(path=>JournalSync.read(path).catch(()=>{}),download);modeOverride='';
+ assert.equal(await stamp(),firstStamp);
+ await page.evaluate(()=>window.Date=Object.getPrototypeOf(Date));
+ console.log('JST retained on failed read + actual ciphertext bytes PASS');
  for(const row of rows){assert.equal(row.iv.length,12);assert.ok(row.cipher.length>16)}
  for(const value of [key,revision,'123456','synthetic','pos-journals'])assert.ok(!JSON.stringify(rows).includes(value));
  await page.evaluate(()=>{window.loggedOut=true;setAuthUiState(false)});
@@ -149,7 +196,7 @@ try {
    assert.ok(calls.some(i=>i.path.includes('mode='+mode)));
  }
  const revisit=()=>page.evaluate(()=>{
-   const root=document.querySelector('dialog div').shadowRoot;
+   const root=document.querySelector('dialog[open] div').shadowRoot;
    root.querySelector('[data-mode=week]').click();
    return root.textContent.includes('123,456円');
  });
@@ -217,7 +264,22 @@ try {
  assert.equal(await page.evaluate(()=>answer.epoch===namedEpoch),true);
  await open();await amount.waitFor();
  const other=await ctx.newPage();await other.goto(origin);await other.waitForFunction(()=>JournalSync.ready());
- await other.evaluate(()=>document.querySelector('#journalSyncClear').click());
+ async function settings(p){
+   assert.equal(await p.locator('#journalSyncClear').isVisible(),false);
+   await p.getByRole('button',{name:'同期設定'}).click();
+   const panel=p.getByRole('dialog',{name:'同期設定'});
+   await panel.locator('#journalSyncStatus').waitFor();
+   return panel;
+ }
+ const panel=await settings(other);
+ const beforeCancel=await records();
+ await panel.locator('#journalSyncClear').click();
+ await panel.getByText(/クラウド/).waitFor();
+ await panel.getByRole('button',{name:'取消'}).click();
+ assert.deepEqual(await records(),beforeCancel);
+ assert.ok(await amount.isVisible());
+ await panel.locator('#journalSyncClear').click();
+ await panel.getByRole('button',{name:'削除する',exact:true}).click();
  await amount.waitFor({state:'hidden'});
  await other.waitForFunction(()=>document.querySelector('#journalSyncStatus').textContent.includes('削除しました'));
  assert.equal((await records()).length,0);
@@ -229,11 +291,27 @@ try {
  assert.ok(!(await amount.isVisible()));
  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
  await amount.waitFor();
- const previous=calls.length;
- await page.evaluate(()=>document.querySelector('dialog div').shadowRoot.querySelector('#refresh').click());
- await page.waitForTimeout(300);assert.ok(calls.length>previous);
+ const pull=async(selector,dy=110,dx=0)=>page.locator(selector).first().evaluate((node,{dy,dx})=>{
+   for(const type of ['touchstart','touchmove','touchend']){
+     const start=type==='touchstart';
+     const touch=new Touch({identifier:1,target:node,clientX:50+(start?0:dx),clientY:50+(start?0:dy)});
+     node.dispatchEvent(new TouchEvent(type,{touches:type==='touchend'?[]:[touch],changedTouches:[touch],bubbles:true,composed:true,cancelable:true}));
+   }
+ },{dy,dx});
+ const compareCount=()=>calls.filter(i=>i.path.includes('store-comparison')).length;
+ const oldCount=compareCount();
+ await pull('dialog[open] tbody',20);await pull('dialog[open] tbody',110,170);
+ await page.waitForTimeout(100);assert.equal(compareCount(),oldCount);
+ actual=678900;
+ await pull('dialog[open] tbody');await pull('dialog[open] tbody');
+ await page.getByText('678,900円',{exact:true}).first().waitFor();assert.equal(compareCount(),oldCount+1);
+ actual=123456;
+ console.log('comparison pull fresh + single flight PASS');
+ const beforeButton=calls.length;
+ await page.evaluate(()=>document.querySelector('dialog[open] div').shadowRoot.querySelector('#refresh').click());
+ await page.waitForTimeout(300);assert.ok(calls.length>beforeButton);
  access=403;
- await page.evaluate(()=>document.querySelector('dialog div').shadowRoot.querySelector('#refresh').click());
+ await page.evaluate(()=>document.querySelector('dialog[open] div').shadowRoot.querySelector('#refresh').click());
  await amount.waitFor({state:'hidden'});
  await page.waitForTimeout(200);assert.equal((await records()).length,0);
  access=200;await refresh();await page.waitForFunction(()=>JournalSync.ready());await open();await amount.waitFor();
@@ -256,7 +334,11 @@ try {
  await page.waitForTimeout(200);unblock();await page.waitForTimeout(200);
  assert.equal(await page.evaluate(()=>!!JournalSync.ready()),false);
  check('unknown owner access 403 keeps storage',(await records()).length>0);
- await page.evaluate(()=>document.querySelector('#journalSyncClear').click());
+ assert.equal(await page.locator('#journalSyncTools').isVisible(),false);
+ access=200;await refresh();await page.waitForFunction(()=>JournalSync.ready());
+ const cleanup=await settings(page);
+ await cleanup.locator('#journalSyncClear').click();
+ await cleanup.getByRole('button',{name:'削除する',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#journalSyncStatus').textContent.includes('削除しました'));
  access=200;await refresh();await page.waitForFunction(()=>JournalSync.ready());
  await page.evaluate(()=>{window.loggedOut=true;setAuthUiState(false)});
@@ -325,6 +407,130 @@ try {
    assert.equal(await page.evaluate(()=>!!JournalSync.ready()),false);
    check('unknown owner verify '+status,JSON.stringify(await owners())===JSON.stringify(saved));verify=200;
  }
+ access=503;await page.reload();await page.waitForFunction(()=>JournalSync.ready());
+ const recovery=await settings(page);assert.match(await size(),/未取得/);
+ assert.match(await recovery.innerText(),/一時停止/);
+ assert.ok(await recovery.locator('#journalSyncClear').isDisabled());
+ access=200;
+ const n=accessCount;
+ await recovery.getByRole('button',{name:'今すぐ同期'}).click();
+ await recovery.getByText(/履歴同期完了/).waitFor();
+ assert.equal(accessCount,n+1);
+ assert.match(await recovery.innerText(),/最終同期/);
+ await page.waitForFunction(()=>document.querySelector('#journalSyncSize').textContent.endsWith('：0 B'));
+ console.log('unknown vs zero, excluding other owner PASS');
+ // 空の索引の巡回後、本人の削除対象を改めて作る。
+ assert.equal(await direct(),true);
+ assert.equal((await owners()).length,2);
+ await recovery.locator('#journalSyncClear').click();
+ await recovery.getByRole('button',{name:'削除する',exact:true}).click();
+ await recovery.getByText(/削除しました/).waitFor();
+ assert.deepEqual(await owners(),[oldOwner]);
+ console.log('503 recovery, manual sync, cancellation and owner-only clear PASS');
+ await reload();
+ await page.evaluate(async()=>{
+   window.LINE_REPORT_SALES={render:(el,data)=>el.textContent=String(data.totals.gross_sales_yen)};
+   const view=document.getElementById('reportView');view.hidden=false;
+   view.innerHTML='<div id="unifiedReportSales"></div><div style="height:300vh"></div>';
+   currentReport={period:'2026-02-01'};await refreshUnifiedReportSales(currentReport,view);
+   view.scrollTop=100;
+ });
+ const salesCount=()=>calls.filter(i=>i.path.includes('sales-summary')).length;
+ const beforePull=salesCount();gross=987;
+ await pull('#reportView');await page.waitForTimeout(100);assert.equal(salesCount(),beforePull);
+ await page.evaluate(()=>document.getElementById('reportView').scrollTop=0);
+ await pull('#reportView');await page.waitForFunction(()=>document.querySelector('#unifiedReportSales').textContent==='987');
+ assert.equal(salesCount(),beforePull+1);assert.match(calls.filter(i=>i.path.includes('sales-summary')).at(-1).path,/store_key=a&from=2026-02-01/);
+ console.log('sales top only + fresh + selection PASS');
+ gross=333;
+ await page.evaluate(()=>openBudget({date:'2025-04-02',mode:'day',dayBasis:'date'}));
+ await amount.waitFor();await reload();
+ await page.locator('#journalResume').getByText(/123,456円/).waitFor();
+ assert.equal(await page.locator('#journalResume input').inputValue(),'2025-04');
+ assert.equal(await page.locator('dialog[open]').count(),0);
+ assert.deepEqual(await page.evaluate(owner=>JSON.parse(localStorage.getItem('journal.view:'+owner)),base.owner),{store:'a',screen:'comparison',month:'2025-04'});
+ console.log('comparison inline month, allowlisted state PASS');
+ const retry=async status=>{access=status;await page.evaluate(()=>document.querySelector('#journalSyncRefresh').onclick())};
+ const picker=page.locator('#storeSelect'),monthInput=page.locator('dialog[open] input[type=month]');
+ const snapshot=()=>page.evaluate(()=>StoreBudget.snapshot());
+ const choice={date:'2025-03-08',mode:'day',dayBasis:'date'};
+ await settings(page);
+ await retry(503);
+ check('online picker after 503',await picker.inputValue()==='a'&&await fav.isHidden());
+ assert.ok(await page.locator('#journalResume').isHidden());
+ await retry(200);
+ check('inline after 503',await page.locator('#journalResume input').count()===1);
+ await page.locator('#journalSettingsClose').click();
+ await page.evaluate(x=>openBudget(x),choice);await amount.waitFor();
+ await retry(503);assert.equal(await snapshot(),null);
+ await retry(200);check('comparison after 503',!!await snapshot());
+ if(await snapshot()){assert.deepEqual(await snapshot(),choice);await amount.waitFor()}
+ await page.evaluate(()=>{StoreBudget.close();JournalSync.browse('2023-06')});
+ await page.getByText('fixture.txt').waitFor();
+ await retry(503);assert.equal(await monthInput.count(),0);
+ await retry(503);await retry(200);
+ check('viewer after repeated 503',await monthInput.count()===1);
+ if(await monthInput.count()){assert.equal(await monthInput.inputValue(),'2023-06');await page.getByText('fixture.txt').waitFor()}
+ await retry(503);
+ await page.evaluate(()=>JournalSync.browse('2022-05'));
+ await retry(200);assert.equal(await monthInput.inputValue(),'2022-05');
+ await retry(503);
+ await page.evaluate(()=>{JournalSync.browse('2021-04');JournalSync.closeViewer()});
+ await retry(200);assert.equal(await monthInput.count(),0);
+ stores=['a','b'];await retry(200);
+ await page.evaluate(()=>JournalSync.browse('2023-06'));await retry(503);
+ await picker.selectOption('B');await retry(200);
+ assert.equal(await picker.inputValue(),'B');assert.equal(await monthInput.count(),0);
+ console.log('503 newer month, close and store switch PASS');
+ await page.evaluate(()=>JournalSync.browse('2023-06'));await retry(503);
+ stores=['a'];await retry(200);assert.equal(await picker.inputValue(),'a');
+ assert.equal(await monthInput.count(),0);
+ const originalOwner=base.owner;
+ await page.evaluate(x=>openBudget(x),choice);await amount.waitFor();await retry(503);
+ base.owner='9'.repeat(64);await retry(200);assert.equal(await snapshot(),null);
+ base.owner=originalOwner;await retry(200);assert.equal(await snapshot(),null);
+ await page.evaluate(()=>JournalSync.browse('2023-06'));await retry(503);
+ await retry(403);await page.waitForFunction(()=>!JournalSync.ready());
+ await page.waitForFunction(owner=>!localStorage.getItem('journal.view:'+owner),base.owner);
+ await retry(200);assert.equal(await monthInput.count(),0);
+ console.log('503 removed store, owner change and denial PASS');
+ stores=['a','b'];await retry(200);
+ const viewKey='journal.view:'+base.owner;
+ const peer=await ctx.newPage();await peer.goto(origin);await peer.waitForFunction(()=>JournalSync.ready());
+ const shared=()=>peer.evaluate(k=>localStorage.getItem(k),viewKey);
+ await peer.selectOption('#storeSelect','B');
+ for(const denied of [false,true]){
+   if(denied)await page.evaluate(k=>{
+     const set=Storage.prototype.setItem;
+     window.deniedWrites=0;
+     Storage.prototype.setItem=function(name,value){
+       if(name===k){window.deniedWrites++;throw new DOMException('blocked','SecurityError')}
+       return set.call(this,name,value);
+     };
+     window.allowWrites=()=>{Storage.prototype.setItem=set};
+   },viewKey);
+   await picker.selectOption('B');await page.evaluate(()=>JournalSync.browse('2023-09'));
+   await page.getByText('fixture.txt').waitFor();
+   if(denied)assert.ok(await page.evaluate(()=>window.deniedWrites>0));
+   else assert.equal(JSON.parse(await shared()).store,'b');
+   await retry(503);assert.equal(await monthInput.count(),0);
+   if(!denied)await peer.selectOption('#storeSelect','a');
+   const saved=await shared();assert.equal(JSON.parse(saved).store,'a');
+   await retry(503);assert.equal(await picker.inputValue(),'B');
+   const before=calls.length;
+   await retry(200);
+   const restored=await picker.inputValue()==='B'&&await monthInput.count()===1;
+   check(denied?'503 denied view storage':'503 peer store switch',restored);
+   if(restored){
+     assert.equal(await monthInput.inputValue(),'2023-09');await page.getByText('fixture.txt').waitFor();
+     assert.ok(calls.slice(before).some(i=>i.path.startsWith('/pos-journals?')&&i.path.includes('store_key=b')));
+   }
+   assert.equal(await shared(),saved);assert.equal(await peer.inputValue('#storeSelect'),'a');
+   await page.evaluate(()=>JournalSync.closeViewer());
+   if(denied)await page.evaluate(()=>window.allowWrites());
+   await picker.selectOption('a');
+ }
+ await peer.close();
  assert.deepEqual(failures,[]);
  assert.deepEqual(errors,[]);console.log('Chrome: encrypted re-entry OK');
 } finally {await browser.close()}
