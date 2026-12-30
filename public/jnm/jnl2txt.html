@@ -1836,6 +1836,7 @@
     <div class="store-select-wrap" title="店舗ごとにジャーナル・分析データは独立して保存されます">
       <label for="storeSelect">店舗</label>
       <select id="storeSelect" aria-label="対象店舗"></select>
+      <button type="button" class="btn btn-ghost" id="journalStar" hidden>☆</button>
       <span id="storeScopeBadge"></span>
     </div>
     <a class="btn btn-ghost" href="../pos-journal.html" title="LINE Reportの電子ジャーナル画面を開く">LINE Reportへ</a>
@@ -1846,6 +1847,7 @@
   </div>
 </nav>
 
+<section id="journalResume" class="card" hidden style="max-width:1100px;margin:1rem auto"></section>
 <section id="authCard" hidden class="card" style="max-width:1232px;margin:var(--space-4) auto 0;width:calc(100% - 48px);">
   <!-- ===== 2段階ログイン: 1) Googleでログイン → 2) 管理トークン ===== -->
   <div id="googleLoginStage">
@@ -2226,6 +2228,24 @@
           <a id="aiUsageBtn" class="btn btn-secondary tool-btn" href="./ai-usage.html" hidden style="text-decoration:none;text-align:center;">AI使用量（管理者）</a>
           <button id="journalTrashBtn" class="btn btn-secondary tool-btn"><span class="tool-icon">🗑️</span>ゴミ箱・復元</button>
           <button id="storeBudgetBtn" class="btn btn-secondary tool-btn" hidden>店舗別 売上と予算</button>
+          <div id="journalSyncTools" hidden>
+            <button class="btn btn-secondary" id="journalBrowse">ジャーナル一覧</button>
+            <button type="button" class="btn btn-secondary" id="journalSettingsOpen">同期設定</button>
+            <dialog id="journalSettings" aria-label="同期設定" style="max-width:min(26rem,85vw);border:0;border-radius:16px;padding:20px;box-sizing:border-box">
+              <h3>同期設定</h3>
+              <p id="journalSyncSize">端末保存（本人分・暗号文の概算）：未取得</p>
+              <p>同期状態：<span role="status" id="journalSyncStatus"></span></p>
+              <button type="button" class="btn btn-secondary" id="journalSyncRefresh">今すぐ同期</button>
+              <hr>
+              <button type="button" class="btn btn-secondary" id="journalSyncClear" disabled>端末保存を削除</button>
+              <div id="journalClearPrompt" hidden>
+                <p>このブラウザに保存した自分のジャーナル同期データを削除しますか？クラウドの原本や他の利用者の保存データは削除されません。</p>
+                <button type="button" class="btn btn-secondary" id="journalClearCancel">取消</button>
+                <button type="button" class="btn btn-primary" id="journalClearConfirm">削除する</button>
+              </div>
+              <button type="button" class="btn btn-ghost" id="journalSettingsClose">閉じる</button>
+            </dialog>
+          </div>
           <button id="crossStoreSummaryBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📊</span>店舗横断サマリー（管理者）</button>
           <button id="allowedEmailsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📧</span>許可アドレス（管理者）</button>
           <button id="accessEventsBtn" class="btn btn-secondary tool-btn" hidden><span class="tool-icon">📜</span>アクセス履歴（管理者）</button>
@@ -2733,7 +2753,6 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const PAGES = window.LINE_REPORT_PAGES || {};
 const AUTH = window.LINE_REPORT_AUTH || null;
 const AI_CLIENT = window.JOURNAL_AI_CLIENT || null;
-const JOURNAL_STORE_STORAGE_KEY = 'jnl2txt_selected_store_v1';
 /** 選択中店舗。クラウド保存はすべてこの store_partition_key に紐づく */
 let STORE_KEY = 'bistrocavacava';
 /** null=フル管理者（店舗横断可） / 文字列=店舗スコープ（他店不可） */
@@ -2822,18 +2841,7 @@ function resolveJournalStoreOptionKey(rawKey, stores = listJournalStores()) {
   const matched = stores.find((store) => store.store_key.toLowerCase() === normalized);
   return matched ? matched.store_key : key;
 }
-function readPersistedStoreKey() {
-  try {
-    const v = sessionStorage.getItem(JOURNAL_STORE_STORAGE_KEY) || localStorage.getItem(JOURNAL_STORE_STORAGE_KEY) || '';
-    return String(v || '').trim();
-  } catch (_) { return ''; }
-}
-function persistStoreKey(key) {
-  const k = String(key || '').trim();
-  if (!k) return;
-  try { sessionStorage.setItem(JOURNAL_STORE_STORAGE_KEY, k); } catch (_) {}
-  try { localStorage.setItem(JOURNAL_STORE_STORAGE_KEY, k); } catch (_) {}
-}
+
 function updateCrossStoreSummaryButton() {
   const btn = document.getElementById('crossStoreSummaryBtn');
   if (!btn) return;
@@ -2872,7 +2880,14 @@ function updateStoreScopeBadge() {
   }
   updateAdminOnlyToolButtons();
 }
+let verifiedSession={};
 function setAuthUiState(ok) {
+  verifiedSession={};
+  if(typeof JournalSync!=='undefined'){
+    JournalSync.lock('未確認',!ok);
+    const tools=document.getElementById('journalSyncTools');if(tools)tools.hidden=true;
+    document.getElementById('journalSettings')?.close();
+  }
   invalidateNamedPdf();
   // ログイン状態が変わったら前の接続で表示した予約者名を残さない。
   document.querySelectorAll('#aiChatMessages .reservation-local-names').forEach(row => row.remove());
@@ -2893,14 +2908,20 @@ function setAuthUiState(ok) {
   updateStoreScopeBadge();
 }
 async function refreshAuthScope() {
-  invalidateNamedPdf();
-  authStoreScope = null;
-  authScopeKind = null;
-  authRole = null;
+  const sync=typeof JournalSync==='undefined'?null:JournalSync;
+  const id=sync?.lock(),token=getAdminToken();
+  verifiedSession.retry=false;
+  delete verifiedSession.pendingToken;
+  if(verifiedSession.token && verifiedSession.token!==token){
+    invalidateNamedPdf();verifiedSession={};
+  }
   if (!getAdminToken() || !PAGES.adminApiUrl) {
+    authRole=authScopeKind=authStoreScope=null;
     updateStoreScopeBadge();
     return null;
   }
+  // 初回照合の再試行用。権限確認済みの token とは分け、永続化しない。
+  if(!verifiedSession.token && !MTALK_EMBED)verifiedSession.pendingToken=token;
   try {
     const url = PAGES.adminApiUrl('/auth/verify', PAGES.PROJECT_URL);
     const res = await fetch(url, {
@@ -2910,29 +2931,46 @@ async function refreshAuthScope() {
         'x-admin-token': getAdminToken(),
         'x-admin-surface': PAGES.ADMIN_SURFACE || 'line_report'
       },
-      body: '{}'
+      body: '{}',cache:'no-store'
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.error) throw new Error(body.error || ('HTTP ' + res.status));
+    if(token!==getAdminToken()||id!==sync?.epoch())return null;
+    if(res.status===401||res.status===403){void sync?.purge(verifiedSession.owner);setAuthUiState(false);return null}
+    if (!res.ok || body.error) throw new Error('認証確認失敗');
     authStoreScope = body.storeScope ? String(body.storeScope).trim() : null;
     authScopeKind = body.scopeKind || null;
     authRole = body.role ? String(body.role).trim() : null;
+    const identity=JSON.stringify([authRole,authStoreScope,authScopeKind]);
+    if(verifiedSession.identity && verifiedSession.identity!==identity)invalidateNamedPdf();
+    delete verifiedSession.pendingToken;
+    Object.assign(verifiedSession,{identity,token});
+    const tools=document.getElementById('journalSyncTools');
+    if(tools)tools.hidden=authScopeKind!=='journal_google'||MTALK_EMBED||!['viewer','admin'].includes(authRole);
+    if(tools?.hidden)document.getElementById('journalSettings')?.close();
+    await sync?.start(id);
   } catch (err) {
-    console.warn('refreshAuthScope:', err);
+    if(token!==getAdminToken()||id!==sync?.epoch())return null;
+    authRole=null;
+    sync?.lock('認証を確認できません');
+    verifiedSession.retry=verifiedSession.pendingToken===token ||
+      (verifiedSession.token===token && authScopeKind==='journal_google');
   }
   updateStoreScopeBadge();
   return authStoreScope;
 }
-function fillStoreSelectOptions(selectedKey) {
+function fillStoreSelectOptions(selectedKey, allowedKeys=JournalSync.preferences()?.keys) {
   const sel = document.getElementById('storeSelect');
   if (!sel) return;
-  const stores = listJournalStores();
+  const prefs=JournalSync.preferences();
+  const stores = listJournalStores().filter(x=>!allowedKeys||allowedKeys.has(x.store_key.toLowerCase()));
+  const starred=x=>!!prefs?.stars.has(x.store_key.toLowerCase());
+  stores.sort((a,b)=>Number(starred(b))-Number(starred(a)));
   const prev = resolveJournalStoreOptionKey(selectedKey || sel.value || STORE_KEY, stores);
   sel.innerHTML = '';
   for (const s of stores) {
     const opt = document.createElement('option');
     opt.value = s.store_key;
-    opt.textContent = s.store_name;
+    opt.textContent = (starred(s)?'★ ':'')+s.store_name;
     sel.appendChild(opt);
   }
   const keys = stores.map((s) => s.store_key);
@@ -2947,6 +2985,21 @@ function fillStoreSelectOptions(selectedKey) {
     sel.title = '店舗を切り替えると、その店舗のジャーナル・分析だけを扱います';
   }
 }
+function legacyPickerEnabled(){
+  return !!authRole && !authStoreScope && !MTALK_EMBED && authScopeKind!=='journal_google' && !!verifiedSession.token && verifiedSession.token===getAdminToken();
+}
+function legacyPickerStore(){
+  if(!legacyPickerEnabled())return '';
+  const stores=listJournalStores();
+  for(const area of ['sessionStorage','localStorage']){
+    try{
+      const key=window[area].getItem('jnl2txt_selected_store_v1');
+      const found=stores.find(s=>s.store_key.toLowerCase()===key?.toLowerCase());
+      if(found)return found.store_key;
+    }catch(_){}
+  }
+  return stores.find(s=>s.store_key.toLowerCase()==='bistrocavacava')?.store_key||'';
+}
 async function applySelectedStore(nextKey, opts) {
   const options = opts || {};
   let key = String(nextKey || '').trim();
@@ -2958,11 +3011,23 @@ async function applySelectedStore(nextKey, opts) {
     key = String(authStoreScope).toLowerCase();
   }
   if (!key) key = authStoreScope || 'bistrocavacava';
+  const prefs=JournalSync.preferences();
+  if(prefs&&!prefs.keys.has(key)){
+    const picker=document.getElementById('storeSelect');
+    if(picker)picker.value=prefs.keys.has(STORE_KEY)?resolveJournalStoreOptionKey(STORE_KEY):'';
+    return STORE_KEY;
+  }
   const changed = key !== STORE_KEY;
-  if (changed) invalidateNamedPdf();
+  if (changed) {invalidateNamedPdf();if(typeof JournalSync!=='undefined')JournalSync.closeViewer();}
   STORE_KEY = key;
   updateFoodcourtBoostHelpVisibility(key);
-  persistStoreKey(key);
+  JournalSync.selection(key);
+  if(!prefs&&legacyPickerEnabled()&&!options.restoring&&listJournalStores().some(s=>s.store_key.toLowerCase()===key)){
+    for(const area of ['sessionStorage','localStorage']){
+      try{window[area].setItem('jnl2txt_selected_store_v1',key)}catch(_){}
+    }
+  }
+  if(changed&&!options.restoring){JournalSync.hideResume();JournalSync.rememberView('home')}
   const sel = document.getElementById('storeSelect');
   // STORE_KEYは既存クラウド保存先に合わせて小文字のまま維持する。一方selectには
   // optionで使う正式キー（marugoS等）を入れ、選択中の店名が空にならないようにする。
@@ -2999,10 +3064,14 @@ async function applySelectedStore(nextKey, opts) {
   return STORE_KEY;
 }
 async function initJournalStoreSelect() {
-  await refreshAuthScope();
-  const initial = authStoreScope || readPersistedStoreKey() || STORE_KEY || 'bistrocavacava';
-  fillStoreSelectOptions(initial);
-  await applySelectedStore(initial, { silent: true, skipOverrides: true });
+  const pending=refreshAuthScope(),generation=JournalSync.epoch();
+  await pending;
+  if(generation!==JournalSync.epoch()&&!verifiedSession.retry)return;
+  if(!JournalSync.preferences()&&authRole){
+    const initial=authStoreScope||legacyPickerStore()||listJournalStores()[0]?.store_key;
+    fillStoreSelectOptions(initial);
+    if(initial)await applySelectedStore(initial,{silent:true,skipOverrides:true,restoring:true});
+  }
   const sel = document.getElementById('storeSelect');
   if (sel && !storeSelectReady) {
     sel.addEventListener('change', async () => {
@@ -3185,7 +3254,6 @@ async function submitGoogleSession() {
     if (input) input.value = '';
     googleIdTokenInMemory = null;
     setAuthUiState(true);
-    await refreshAuthScope();
     await initJournalStoreSelect();
     try { await loadProductCategoryOverridesFromCloud(); } catch (_) {}
   } catch (err) {
@@ -3426,6 +3494,7 @@ document.addEventListener('DOMContentLoaded', async function () {
   if (tokenInput) tokenInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveAdminToken(); });
 });
 async function adminApiFetch(path, options) {
+  const session=typeof verifiedSession==='undefined'?null:verifiedSession;
   const url = PAGES.adminApiUrl ? PAGES.adminApiUrl(path) : '';
   if (!url) throw new Error('API設定を読み込めません。');
   const token = getAdminToken();
@@ -3478,7 +3547,18 @@ async function adminApiFetch(path, options) {
           : '通信に失敗しました。ネットワークをご確認ください。');
       }
       const body = await response.json().catch(() => ({}));
-      if (response.status === 401 || response.status === 403) setAuthUiState(false);
+      if (opts.storeComparison) {
+        if (externalSignal?.aborted) throw makeAbortError();
+        if (response.status === 404 || response.status === 405) {
+          throw Object.assign(new Error('HTTP ' + response.status), {status:response.status});
+        }
+      }
+      if(opts.journalRequest&&!response.ok)throw Object.assign(Error('同期失敗'),{status:response.status,code:body?.error});
+      if ((response.status === 401 || response.status === 403)&&token===getAdminToken()&&
+          !externalSignal?.aborted&&(!session||session===verifiedSession)) {
+        if(session?.token===token&&session.owner)void JournalSync.purge(session.owner);
+        setAuthUiState(false);
+      }
       if (response.status >= 500 || response.status === 429) retriable = true;
       if (!response.ok || body.error) {
         const error = new Error(body.error || ('HTTP ' + response.status));
@@ -6721,7 +6801,7 @@ function validateCanonicalJournalUpload(result, sourceItemCount, expectedMonths)
 }
 
 async function fetchJournalFilesForMonth(month, options = {}) {
-  const body = await adminApiFetch(
+  const body = await (options.displayOnly ? JournalSync.read : adminApiFetch)(
     '/pos-journals?store_key=' + encodeURIComponent(STORE_KEY) + '&month=' + encodeURIComponent(month),
     {
       method: 'GET',
@@ -6733,7 +6813,7 @@ async function fetchJournalFilesForMonth(month, options = {}) {
 }
 
 async function downloadJournalBytesById(id, options = {}) {
-  const body = await adminApiFetch(
+  const body = await (options.displayOnly ? JournalSync.read : adminApiFetch)(
     '/pos-journals/download?store_key=' + encodeURIComponent(STORE_KEY) + '&id=' + encodeURIComponent(id),
     {
       method: 'GET',
@@ -6741,6 +6821,7 @@ async function downloadJournalBytesById(id, options = {}) {
       maxAttempts: options.maxAttempts
     }
   );
+  if(options.displayOnly&&body.bytes_base64!=null)return Uint8Array.from(atob(body.bytes_base64),c=>c.charCodeAt(0));
   const signed = body.signed_url || body.url;
   if (!signed) throw new Error('ダウンロードURLを取得できませんでした');
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -8377,15 +8458,24 @@ async function refreshUnifiedReportSales(report, view) {
   let from=dates[0],to=dates[dates.length-1];
   if(!from&&months.length){from=months[0]+'-01';const [y,m]=months[months.length-1].split('-').map(Number);to=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);}
   if(!from||!to){container.textContent='統一売上：対象期間を確定できません。以下は原本の保存値です。';return;}
+  const sync=typeof JournalSync==='undefined'?null:JournalSync;
+  if(currentReport===report&&sync?.preferences())sync.rememberView('sales',from.slice(0,7));
+  const epoch=sync?.epoch(),request={};container.salesRequest=request;
+  const live=()=>{
+    if(currentReport!==report)return false;
+    return container.salesRequest===request&&epoch===sync?.epoch()&&String(STORE_KEY||'')===store;
+  };
+  if(view.id==='reportView')sync?.pull(view,()=>refreshUnifiedReportSales(report,view),
+    ()=>!view.hidden&&container.isConnected&&live()&&!report.unifiedSalesPending&&sync.ready());
   report.unifiedSalesPending=true;container.textContent='統一売上を確認しています…';
   try {
-    const data=await adminApiFetch('/pos-journals/sales-summary?store_key='+encodeURIComponent(store)+'&from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to),{method:'GET'});
-    if(currentReport!==report||String(STORE_KEY||'')!==store)return;
-    report.unifiedSales=data;
+    const data=await (sync?.read||adminApiFetch)('/pos-journals/sales-summary?store_key='+encodeURIComponent(store)+'&from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to),{method:'GET'});
+    if(!live())return;
+    // 表示専用。保存・AI・出力用の report には追加しない。
     window.LINE_REPORT_SALES.render(container,data);
   } catch(e) {
-    if(currentReport===report)container.textContent='統一売上を確認できません。以下は原本の保存値です。再読込してください。';
-  } finally {report.unifiedSalesPending=false;}
+    if(live())container.textContent='統一売上を確認できません。以下は原本の保存値です。再読込してください。';
+  } finally {if(container.salesRequest===request)report.unifiedSalesPending=false;}
 }
 
 function renderReport({
@@ -21519,7 +21609,10 @@ if (namedHistoryBtn) {
   if (MTALK_EMBED) namedHistoryBtn.remove();
   else namedHistoryBtn.onclick = () => namedHistory();
 }
-window.addEventListener('pagehide',invalidateNamedPdf);
+window.addEventListener('pagehide',event=>{
+  if(typeof JournalSync!=='undefined')JournalSync.suspend();
+  if(event.persisted===false||authScopeKind!=='journal_google')invalidateNamedPdf();
+});
 // END named PDF
 
 /** チャットの1回答をそのまま #reportView に印刷用レイアウトで開く（window.print()でPDF保存可能） */
@@ -22226,6 +22319,633 @@ window.addEventListener('afterprint', () => {
   });
 });
 </script>
+<script id="journal-sync">
+const JournalSync=(()=>{
+  const routes=new Map([
+    ['/pos-journals','store_key month'],['/receipts/sales','store_key month'],
+    ['/pos-journals/download','store_key id'],['/pos-journals/day-detail','store_key date'],
+    ['/pos-journals/sales-summary','store_key from to'],
+    ['/pos-journals/store-comparison','mode date basis stores']
+  ]);
+  function allowed(path,stores){
+    if(typeof path!=='string'||path.includes('#'))return false;
+    const [route,query,extra]=path.split('?'), fields=routes.get(route)?.split(' ');
+    const p=new URLSearchParams(query);
+    return !!fields && extra===undefined && [...p].length===fields.length && fields.every(k=>p.get(k)) &&
+      (p.get('stores')||p.get('store_key')).split(',').every(k=>stores.includes(k));
+  }
+  const hex=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+  const ensure=value=>{if(!value)throw Error('同期内容を確認できません')};
+  const bytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  const encode=text=>new TextEncoder().encode(text);
+  const digest=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encode(text))),n=>n.toString(16).padStart(2,'0')).join('');
+  const el=id=>document.getElementById(id);
+  let current=null,epoch=0,channel,last='',busy=0,restore;
+  function status(text){
+    void measure(current);
+    const node=el('journalSyncStatus');
+    if(node)node.textContent=text+' ・ 最終同期成功 '+(last?last+' JST':'未取得');
+  }
+  let measurement=0;
+  async function measure(s){
+    const id=++measurement,node=el('journalSyncSize');
+    const label='端末保存（本人分・暗号文の概算）：';
+    node.textContent=label+'未取得';
+    if(!active(s)||!s.storage||!el('journalSettings').open)return;
+    let total=0;
+    try{
+      await transaction(store=>{
+        const prefix=s.owner+':';
+        const q=store.openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        q.onsuccess=()=>{
+          const c=q.result;if(!c)return;
+          total+=c.value.cipher?.byteLength??NaN;c.continue();
+        };
+      },s);
+      if(active(s)&&s.storage&&measurement===id&&Number.isSafeInteger(total))node.textContent=label+total+' B';
+    }catch{} // 計測不能は空の保存領域とは区別する
+  }
+  function success(s){
+    guard(s);
+    if(!s.storage)return;
+    last=new Date().toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+    try{localStorage.setItem('journal.success:'+s.owner,last)}catch{}
+  }
+  function preferences(){return active(current)&&current.ready?current.prefs:null}
+  function selection(key){
+    const p=preferences(),button=el('journalStar');
+    button.hidden=!p?.keys.has(key);
+    if(button.hidden)return;
+    const on=p.stars.has(key);
+    button.textContent=on?'★':'☆';button.setAttribute('aria-pressed',String(on));
+    button.title=on?'お気に入り解除':'お気に入り登録';button.setAttribute('aria-label',button.title);
+    button.onclick=()=>{
+      if(preferences()!==p||key!==STORE_KEY)return;
+      if(on)p.stars.delete(key);else p.stars.add(key);
+      try{localStorage.setItem(p.starKey,JSON.stringify([...p.stars]))}catch{}
+      fillStoreSelectOptions(key);selection(key);
+    };
+  }
+  const validMonth=m=>typeof m==='string'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(m);
+  function rememberView(screen,month){
+    // 復帰時の初回描画はユーザー操作ではない。共有設定を巻き戻さない。
+    if(current?.replaying)return;
+    if(current?.temporary&&restore?.session===verifiedSession)restore.dirty=true;
+    const p=preferences();
+    if(!p?.keys.has(STORE_KEY)||!['sales','comparison','home'].includes(screen))return;
+    if(screen!=='home'&&!validMonth(month))return;
+    const state={store:STORE_KEY,screen,month:screen==='home'?'':month};
+    try{localStorage.setItem(p.viewKey,JSON.stringify(state))}catch{}
+  }
+  function hideResume(){
+    const box=el('journalResume');box.hidden=true;box.replaceChildren();
+  }
+  // モーダルや元の帳票を再生成せず、月単位の集計だけを新規取得する。
+  function resumeView(s,{screen,month}){
+    if(!validMonth(month)||!['sales','comparison'].includes(screen))return;
+    const box=el('journalResume'),store=STORE_KEY,comparison=screen==='comparison';
+    box.innerHTML=`<h3>${comparison?'店舗別 売上と予算（月別比較）':'ジャーナル 月別売上'}</h3>
+      <label>対象月 <input type="month" min="2000-01" max="2099-12"></label>
+      <button class="btn btn-secondary" data-update>更新</button>
+      <button class="btn btn-ghost" data-close>閉じる</button><div role="status"></div>`;
+    box.hidden=false;
+    const input=box.querySelector('input'),out=box.querySelector('div');input.value=month;
+    let seq=0;
+    const live=()=>active(s)&&store===STORE_KEY&&box.contains(input);
+    async function load(){
+      const id=++seq,m=input.value;
+      if(!live())return;
+      if(!validMonth(m)){out.textContent='対象月を選択してください';return}
+      s.inlineView={store,screen,month:m};
+      rememberView(screen,m);out.textContent='確認中…';
+      const date=m+'-01',to=monthEndIso(m);
+      try{
+        const keys=comparison?[...s.prefs.keys]:[store];
+        let rows;
+        if(comparison)rows=await StoreBudget.compare({date,mode:'month',basis:'weekday'},keys,read);
+        else{
+          const data=await read(`/pos-journals/sales-summary?store_key=${store}&from=${date}&to=${to}`);
+          ensure(data.store_key===store&&data.from===date&&data.to===to);
+          rows=[{actual:data.totals?.gross_sales_yen}];
+        }
+        if(!live()||seq!==id)return;
+        const yen=n=>Number.isSafeInteger(n)?n.toLocaleString('ja-JP')+'円':'—';
+        out.replaceChildren(...rows.map((r,i)=>{
+          const p=document.createElement('p');
+          p.textContent=resolveStoreDisplayName(keys[i])+'　売上 '+yen(r.actual)+(comparison?'　予算 '+yen(r.goal)+'　前年 '+yen(r.prior):'');return p;
+        }));
+      }catch{if(live()&&seq===id)out.textContent='集計を取得できません。更新してください。'}
+    }
+    pull(box,load,live);
+    input.onchange=box.querySelector('[data-update]').onclick=load;
+    box.querySelector('[data-close]').onclick=()=>{if(live()){rememberView('home');hideResume()}};
+    void load();
+  }
+  function setupStores(s){
+    const keys=new Set(listJournalStores().map(x=>x.store_key.toLowerCase()).filter(k=>
+      s.stores.includes(k)&&(!authStoreScope||authStoreScope.toLowerCase()===k)));
+    const starKey='journal.stars:'+s.owner;
+    let stars=new Set();
+    try{stars=new Set(JSON.parse(localStorage.getItem(starKey)).filter(k=>keys.has(k)))}catch{}
+    const viewKey='journal.view:'+s.owner;
+    s.prefs={keys,stars,starKey,viewKey};
+    // 同じ認可範囲での再確認では、別タブと共有する前回値よりこのタブを優先する。
+    const local=restore?.session===verifiedSession&&restore.owner===s.owner&&restore.prefix===s.prefix&&
+      restore.identity===verifiedSession.identity&&keys.has(restore.store);
+    let state;
+    if(local)state=restore.inlineView||{store:restore.store,screen:'home'};
+    else try{state=JSON.parse(localStorage.getItem(viewKey))}catch{}
+    const allowed=keys.has(state?.store);
+    const key=allowed?state.store:[...keys][0];
+    fillStoreSelectOptions(key);
+    if(key)void applySelectedStore(key,{silent:true,skipOverrides:true,restoring:true});
+    if(allowed&&(!verifiedSession.viewLoaded||verifiedSession.inline))replay(s,()=>resumeView(s,state));
+    verifiedSession.viewLoaded=true;
+  }
+  function replay(s,render){
+    s.replaying=true;
+    try{render()}finally{s.replaying=false}
+  }
+  function active(s){return !!s&&s===current&&s.token===getAdminToken()&&!document.hidden&&navigator.onLine!==false&&!s.controller.signal.aborted}
+  function guard(s,signal){if(!active(s)||signal?.aborted)throw new DOMException('中止','AbortError')}
+  function lock(message='未確認',notify=false){
+    epoch++;
+    if(current?.prefs)verifiedSession.inline=!el('journalResume').hidden;
+    if(notify)restore=null;
+    hideResume();
+    const old=current;current=null;
+    el('journalStar').hidden=true;el('journalStar').onclick=null;
+    if(old)el('storeSelect').replaceChildren();
+    if(old){old.key=null;old.controller.abort();clearTimeout(old.timer)}
+    cancelClear();
+    el('journalSyncClear').disabled=true;
+    last='';status(message);
+    StoreBudget.close();closeViewer();
+    const sales=el('unifiedReportSales');if(sales)sales.replaceChildren();
+    if(typeof currentReport!=='undefined'&&currentReport)delete currentReport.unifiedSales;
+    if(notify)channel?.postMessage('lock');
+    return epoch;
+  }
+  function transaction(fn,s){
+    return new Promise((resolve,reject)=>{
+      const q=indexedDB.open('journal-ui-v1',1);
+      q.onupgradeneeded=()=>q.result.createObjectStore('entries');
+      q.onerror=q.onblocked=()=>reject(Error('保存領域を利用できません'));
+      q.onsuccess=()=>{
+        const db=q.result;
+        try{
+          if(s)guard(s);
+          const tx=db.transaction('entries','readwrite'),store=tx.objectStore('entries');
+          const request=fn(store);
+          tx.oncomplete=()=>resolve(request?.result);
+          tx.onabort=()=>reject(tx.error);
+        }catch(e){reject(e)}finally{db.close()}
+      };
+    });
+  }
+  async function purge(owner){
+    if(!hex(owner))return;
+    lock('保存データを削除中',true);
+    const id=epoch;
+    try{
+      await transaction(store=>store.delete(IDBKeyRange.bound(owner+':',owner+':\uffff')));
+      try{localStorage.removeItem('journal.success:'+owner);localStorage.removeItem('journal.view:'+owner)}catch{}
+      if(epoch===id)status('端末保存を削除しました');
+    }
+    catch{if(epoch===id)status('削除に失敗しました')}
+  }
+  function unavailable(s){s.storage=false;status('オンライン表示のみ')}
+  async function cached(s,path){
+    const entry={path};
+    if(!s.storage)return entry;
+    const aad=s.prefix+path;
+    entry.name=s.prefix+await digest(aad);
+    entry.params={name:'AES-GCM',additionalData:encode(aad)};
+    let row;
+    try{row=await transaction(store=>store.get(entry.name),s)}catch{guard(s);unavailable(s)}
+    if(row)try{
+      const raw=await crypto.subtle.decrypt({...entry.params,iv:row.iv},s.key,row.cipher);
+      const value=JSON.parse(new TextDecoder().decode(raw));
+      if(hex(value.revision)&&value.path===path){entry.value=value;entry.scan=row.scan}
+    }catch{} // 認証失敗時は条件なしで再取得
+    return entry;
+  }
+  async function persist(s,entry,value,signal,scan){
+    if(!s.storage)return;
+    try{
+      let row;
+      if(value){
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const cipher=await crypto.subtle.encrypt({...entry.params,iv},s.key,encode(JSON.stringify(value)));
+        // 画面取得の原本も完走時の掃除対象にし、巡回済みならその印を保つ。
+        if(!scan&&entry.path.startsWith('/pos-journals/download?'))scan=entry.scan||'pending';
+        row={iv,cipher,scan};
+      }
+      guard(s,signal);
+      await transaction(store=>row?store.put(row,entry.name):store.delete(entry.name),s);
+    }catch{guard(s,signal);unavailable(s)}
+  }
+  function envelope(s,r){ensure(r?.ok===true&&r.version===1&&r.owner===s.owner&&r.scope===s.scope&&Array.isArray(r.items))}
+  async function request(s,path,body,signal){
+    guard(s,signal);
+    const abort=new AbortController(),cancel=()=>abort.abort();
+    const signals=[s.controller.signal,signal].filter(Boolean);
+    signals.forEach(x=>x.addEventListener('abort',cancel,{once:true}));
+    try{
+      const data=await adminApiFetch(path,{method:body?'POST':'GET',body:body&&JSON.stringify(body),signal:abort.signal,
+        cache:'no-store',maxAttempts:1,journalRequest:true,storeComparison:true});
+      guard(s,signal);return data;
+    }catch(e){
+      guard(s,signal);
+      if([401,403].includes(e.status)){void purge(verifiedSession.owner);setAuthUiState(false)}
+      throw e;
+    }finally{signals.forEach(x=>x.removeEventListener('abort',cancel))}
+  }
+  function validate(path,data){
+    ensure(data&&typeof data==='object'&&!Array.isArray(data)&&!data.error&&!data.signed_url&&!data.url);
+    const query=new URLSearchParams(path.split('?')[1]);
+    if(path.startsWith('/pos-journals/download?')){
+      ensure(data.ok===true&&data.id===query.get('id')&&data.store_key===query.get('store_key')&&typeof data.bytes_base64==='string'&&
+        Object.keys(data).every(k=>['ok','store_key','id','bytes_base64'].includes(k)));
+    }
+    if(path.startsWith('/receipts/'))ensure(Object.keys(data).every(k=>['ok','selected_store_key','month','month_budget_yen','daily_budget_yen_by_date'].includes(k)));
+  }
+  async function batch(s,paths,signal,scan){
+    guard(s,signal);
+    ensure(paths.length&&paths.length<=8&&paths.every(path=>allowed(path,s.stores)));
+    const entries=await Promise.all(paths.map(path=>cached(s,path)));
+    const items=entries.map((e,i)=>({id:String(i),path:e.path,known:e.value?.revision??null}));
+    const r=await request(s,'/pos-journals/sync-read',{version:1,owner:s.owner,scope:s.scope,items},signal);
+    envelope(s,r);ensure(r.items.length===items.length);
+    const results=items.map(({id,path,known})=>{
+      const item=r.items.find(x=>x.id===id);ensure(item);
+      if(item.removed===true||item.bypass===true){ensure(Object.keys(item).length===2);return item}
+      const {revision,unchanged}=item;
+      ensure(hex(revision)&&(unchanged===false||(unchanged===true&&known===revision)));
+      const data=unchanged?entries[id].value.data:item.data;
+      validate(path,data);return {path,revision,data,unchanged};
+    });
+    for(const [i,value] of results.entries())if(scan||!value.unchanged)await persist(s,entries[i],value.data?value:null,signal,scan);
+    guard(s,signal);
+    if(!scan&&results.every(r=>r.data))success(s);
+    status(s.storage?'確認済み':'オンライン表示のみ');return results;
+  }
+  async function read(path,{signal}={}){
+    const s=current;
+    if(authScopeKind!=='journal_google'||MTALK_EMBED)return adminApiFetch(path,{method:'GET',storeComparison:true,cache:'no-store',signal});
+    guard(s,signal);
+    if(!s.ready)await s.starting;
+    guard(s,signal);busy++;
+    try{
+      if(!s.legacy){
+        const [result]=await batch(s,[path],signal);
+        if(result.removed)throw Object.assign(Error('削除済み'),{status:410});
+        if(!result.bypass)return result.data;
+      }
+      return await request(s,path,null,signal);
+    }catch(e){if(active(s)&&!signal?.aborted)status('取得失敗');throw e}
+    finally{busy--}
+  }
+  function start(id){
+    if(epoch!==id||authScopeKind!=='journal_google'||!['viewer','admin'].includes(authRole)||MTALK_EMBED||!getAdminToken())return;
+    const s=current={token:getAdminToken(),controller:new AbortController(),storage:false};
+    s.starting=authorize(s);
+    return s.starting;
+  }
+  async function authorize(s){
+    status('権限確認中');
+    try{
+      const a=await request(s,'/pos-journals/sync-access');
+      ensure(a?.ok===true&&a.version===1&&hex(a.owner)&&hex(a.scope)&&Array.isArray(a.stores)&&
+        a.stores.every(k=>typeof k==='string'&&/^[a-z0-9_-]+$/.test(k))&&new Set(a.stores).size===a.stores.length&&
+        typeof a.key==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(a.key)&&btoa(atob(a.key))===a.key);
+      Object.assign(s,{owner:a.owner,scope:a.scope,stores:a.stores,prefix:a.owner+':'+a.scope+':'});
+      if(verifiedSession.prefix && verifiedSession.prefix!==s.prefix){
+        invalidateNamedPdf();
+        if(verifiedSession.owner!==s.owner)verifiedSession={token:s.token,identity:verifiedSession.identity};
+      }
+      Object.assign(verifiedSession,{prefix:s.prefix,owner:s.owner});
+      try{last=localStorage.getItem('journal.success:'+s.owner)||''}catch{}
+      try{
+        const key=await crypto.subtle.importKey('raw',bytes(a.key),'AES-GCM',false,['encrypt','decrypt']);
+        guard(s);s.key=key;
+        await transaction(store=>{
+          const q=store.openKeyCursor();
+          q.onsuccess=()=>{const c=q.result;if(!c)return;
+            if(c.key.startsWith(a.owner+':')&&!c.key.startsWith(s.prefix))store.delete(c.key);
+            c.continue()};
+        },s);
+        s.storage=true;
+      }catch{guard(s);unavailable(s)}
+      guard(s);s.ready=true;setupStores(s);el('journalSyncClear').disabled=false;channel?.postMessage({owner:s.owner,scope:s.scope});schedule(s);status(s.storage?'確認済み':'オンライン表示のみ');
+    }catch(e){
+      if(!active(s))return;
+      if([404,405].includes(e.status)||e.status===503&&e.code==='sync_unavailable'){
+        s.legacy=s.ready=true;
+        s.temporary=e.status===503;
+        // verify 済みのオンライン表示。以前の許可店舗を上限とし、保存情報は使わない。
+        const prior=restore?.session===verifiedSession&&restore.identity===verifiedSession.identity?restore:null;
+        const keys=prior?.keys || (authStoreScope?new Set([authStoreScope.toLowerCase()]):null);
+        if(keys)s.stores=[...keys];
+        fillStoreSelectOptions(prior?.store||authStoreScope||listJournalStores()[0]?.store_key,keys);
+        const selected=el('storeSelect').value;
+        if(selected)void applySelectedStore(selected,{silent:true,skipOverrides:true,restoring:true});
+        status(s.temporary?'同期は一時停止中（503）・オンライン表示のみ。「今すぐ同期」で再試行できます':'オンライン表示のみ');
+      }else {lock('権限を確認できません');verifiedSession.retry=true}
+    }
+  }
+  function ready(){return !!authRole&&(authScopeKind!=='journal_google'||(active(current)&&current.ready))}
+  // 進捗も暗号化し、完走した巡回だけで索引から消えた原本を掃除する。
+  async function warm(s){
+    if(!active(s)||!s.storage)return;
+    status('確認済み・履歴同期中');
+    const checkpoint=await cached(s,'@index');
+    const state=checkpoint.value?.data||{cursor:0,offset:0,scan:crypto.randomUUID()};
+    const save=()=>persist(s,checkpoint,{path:'@index',revision:'0'.repeat(64),data:state});
+    while(active(s)&&s.storage){
+      const page=await request(s,'/pos-journals/sync-index?cursor='+state.cursor);
+      envelope(s,page);
+      ensure(page.next===null||page.items.length>0&&page.next===state.cursor+page.items.length);
+      const paths=page.items.map(i=>i.path);
+      ensure(paths.every(p=>allowed(p,s.stores)));
+      while(state.offset<paths.length&&s.storage){
+        guard(s);
+        if(!busy){
+          const group=paths.slice(state.offset,state.offset+8);
+          await batch(s,group,undefined,state.scan);
+          state.offset+=group.length;
+          await save();
+        }
+        await pause(s,2500);
+      }
+      guard(s);if(!s.storage)return;
+      if(page.next===null){
+        await transaction(store=>{
+          const q=store.openCursor();
+          q.onsuccess=()=>{const c=q.result;if(!c)return;
+            if(c.key.startsWith(s.prefix)&&c.value.scan&&c.value.scan!==state.scan)c.delete();
+            c.continue()};
+          store.delete(checkpoint.name);
+        },s);
+        guard(s);
+        success(s);
+        status('確認済み・履歴同期完了');return;
+      }
+      state.cursor=page.next;state.offset=0;await save();
+    }
+  }
+  function pause(s,ms){
+    guard(s);
+    return new Promise((resolve,reject)=>{
+      const cancel=()=>{clearTimeout(timer);reject(Error('中止'))};
+      const timer=setTimeout(()=>{s.controller.signal.removeEventListener('abort',cancel);resolve()},ms);
+      s.controller.signal.addEventListener('abort',cancel,{once:true});
+    });
+  }
+  function schedule(s){
+    s.timer=setTimeout(async()=>{
+      if(!active(s)||!s.storage)return;
+      try{
+        if(navigator.locks)await navigator.locks.request('journal-index',{ifAvailable:true},lock=>lock&&warm(s));
+        else await warm(s);
+      }catch{if(active(s))status('履歴同期中断・次回再開')}
+    },1500);
+  }
+  let viewer;
+  function closeViewer(){viewer?.close();viewer?.remove();viewer=null}
+  function browse(initialMonth){
+    const s=current,store=STORE_KEY;
+    if(!ready()||!active(s)||s.stores&&!s.stores.includes(store))return;
+    closeViewer();
+    const d=viewer=document.createElement('dialog');
+    d.style.cssText='width:min(760px,95vw);max-height:90dvh;background:var(--surface,white);color:inherit;border:0;border-radius:12px';
+    d.innerHTML=`<button class="btn btn-secondary">閉じる</button><h2>ジャーナル一覧</h2>
+      <label>対象月 <input type="month"></label> <button class="btn btn-secondary" data-refresh>更新</button>
+      <small data-booking></small><section data-days></section><p role="status"></p><div></div><pre aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+    const $=q=>d.querySelector(q),month=$('input'),list=$('div'),text=$('pre'),note=$('p');
+    let generation=0;
+    let bookingSeq=0;
+    async function booking(){
+      const id=++bookingSeq,summary=$('[data-booking]');
+      summary.textContent='予約集計を確認中…';
+      try{
+        const {totals}=await fetchReservationAiFacts(month.value,month.value,false,{storeKey:store,signal:s.controller.signal,maxAttempts:1});
+        if(!active(s)||viewer!==d||bookingSeq!==id)return;
+        ensure(Number.isSafeInteger(totals.reservation_count)&&Number.isSafeInteger(totals.guest_total));
+        summary.textContent=`予約 ${totals.reservation_count}件・${totals.guest_total}名`;
+      }catch{if(id===bookingSeq)summary.textContent='予約集計を確認できません'}
+    }
+    const bookingTimer=setInterval(booking,60000);
+    d.addEventListener('close',()=>clearInterval(bookingTimer),{once:true});
+    const valid=(n=generation)=>active(s)&&d===viewer&&d.open&&store===STORE_KEY&&n===generation;
+    async function detail(date){
+      const seq=++generation;text.textContent='確認中…';
+      try{
+        const data=await read(`/pos-journals/day-detail?store_key=${encodeURIComponent(store)}&date=${date}`);
+        if(!valid(seq))return;
+        ensure(data.ok&&data.store_key===store&&data.date===date);
+        if(data.available!==true){text.textContent='この日の日別詳細はありません';return}
+        text.textContent=[date+' 日別詳細',`総売上 ${data.gross_sales_yen}円`,
+          data.tax_yen==null?'税額 不明':`税額 ${data.tax_yen}円`,
+          data.guest_count==null?'客数 不明':`客数 ${data.guest_count}名`,
+          ...data.meals.map(m=>`${m.label} ${m.amount}円`),
+          ...data.products.map(p=>`${p.name} × ${p.qty}　${p.amount}円`)].join('\n');
+      }catch{if(valid(seq))text.textContent='日別詳細を確認できません'}
+    }
+    let monthSeq=0;
+    async function days(value,seq){
+      const box=$('[data-days]');box.replaceChildren();
+      if(!value)return;
+      const from=value+'-01',to=monthEndIso(value);
+      try{
+        const sales=await read(`/pos-journals/sales-summary?store_key=${encodeURIComponent(store)}&from=${from}&to=${to}`);
+        if(!valid()||seq!==monthSeq)return;
+        ensure(sales.store_key===store&&Array.isArray(sales.series));
+        for(const row of sales.series){
+          const date=row.date;
+          if((row.source_by_field?.gross_sales_yen??row.sales_source)!=='journal'||
+             !/^\d{4}-\d{2}-\d{2}$/.test(date)||date<from||date>to)continue;
+          const button=document.createElement('button');button.className='btn btn-secondary';
+          button.textContent='日別詳細 '+date;button.onclick=()=>detail(date);box.append(button);
+        }
+      }catch{if(valid()&&seq===monthSeq)box.textContent='日別売上を確認できません'}
+    }
+    async function load(){
+      generation++;
+      if(valid()){hideResume();rememberView('sales',month.value)}
+      const n=++monthSeq;
+      const summaries=Promise.all([days(month.value,n),booking()]);
+      text.textContent='';list.replaceChildren();note.textContent='確認中…';
+      try{
+        const files=await fetchJournalFilesForMonth(month.value,{displayOnly:true});
+        if(!valid()||n!==monthSeq)return;
+        note.textContent=files.length+'件';
+        for(const file of files){
+          const button=document.createElement('button');button.className='btn btn-secondary';
+          button.textContent=file.original_file_name||file.inner_file_name||'原本 '+file.id;
+          button.onclick=async()=>{
+            const seq=++generation;text.textContent='確認中…';
+            try{
+              const raw=await downloadJournalBytesById(file.id,{displayOnly:true});
+              if(valid(seq))text.textContent=convert(isLzh(button.textContent,raw)?unlzh(raw).bytes:raw,'shift_jis');
+            }catch{if(valid(seq))text.textContent='原本を確認できません'}
+          };
+          list.append(button);
+        }
+      }catch{if(valid()&&n===monthSeq)note.textContent='一覧を確認できません'}
+      finally{await summaries}
+    }
+    pull(d,load,valid);
+    $('button').onclick=closeViewer;d.onclose=()=>{if(viewer===d)closeViewer()};
+    month.value=typeof initialMonth==='string'?initialMonth:new Date(Date.now()+9*3600000).toISOString().slice(0,7);
+    month.onchange=load;$('[data-refresh]').onclick=JournalSync.refresh;
+    document.body.append(d);d.showModal();load();
+  }
+  let pendingClear=null;
+  function cancelClear(){
+    pendingClear=null;
+    el('journalClearPrompt').hidden=true;
+    el('journalSyncClear').hidden=false;
+  }
+  let suspendPage=()=>{};
+  const pulls=new WeakMap();
+  function pull(node,update,valid=()=>true){
+    pulls.get(node)?.abort();
+    const controller=new AbortController(),{signal}=controller;
+    pulls.set(node,controller);
+    let start,armed=false,running=false,nextPull=0;
+    const top=()=>node.scrollTop<=0&&(node!==el('journalResume')||window.scrollY<=0);
+    const reset=()=>{start=null;armed=false};
+    node.addEventListener('touchstart',e=>{
+      reset();
+      if(running||performance.now()<nextPull||!top()||!valid()||e.touches.length!==1)return;
+      for(const x of e.composedPath()){
+        if(x===node)break;
+        if(x.scrollTop>0||x.matches?.('button,input,textarea,select,a,[contenteditable]'))return;
+      }
+      start=e.touches[0];
+    },{signal,passive:true});
+    node.addEventListener('touchmove',e=>{
+      if(!start)return;
+      const t=e.touches[0];
+      if(e.touches.length!==1||t.identifier!==start.identifier||!top())return reset();
+      const y=t.clientY-start.clientY,x=Math.abs(t.clientX-start.clientX);
+      if(y<0||x>Math.max(10,y))return reset();
+      if(y>8&&e.cancelable)e.preventDefault();
+      armed=y>=80&&y>1.5*x;
+    },{signal,passive:false});
+    node.addEventListener('touchcancel',reset,{signal});
+    node.addEventListener('touchend',async e=>{
+      const fire=armed&&!running&&!e.touches.length&&top()&&valid();reset();
+      if(!fire)return;
+      running=true;nextPull=performance.now()+600;
+      try{await update()}finally{running=false}
+    },{signal});
+  }
+  function install(){
+    const google=()=>authScopeKind==='journal_google'&&!MTALK_EMBED&&verifiedSession.token===getAdminToken();
+    let suspended=false,latest=0;
+    function remember(){
+      if(restore?.session!==verifiedSession){
+        restore={session:verifiedSession,identity:verifiedSession.identity,prefix:current?.prefix,keys:current?.prefs?.keys,owner:current?.owner};
+      }else if(!current?.temporary||!restore.dirty)return restore;
+      restore.dirty=false;
+      restore.inlineView=el('journalResume').hidden?null:current?.inlineView;
+      Object.assign(restore,{store:STORE_KEY,panel:StoreBudget.snapshot(),showList:viewer?.open?viewer.querySelector('input')?.value:null});
+      return restore;
+    }
+    function suspend(){
+      if(!google()&&!current&&!suspended)return;
+      remember();
+      suspended=true;lock('再確認が必要です');
+    }
+    async function refresh(){
+      if(document.hidden||!getAdminToken()||MTALK_EMBED)return;
+      const state=remember(),token=getAdminToken();
+      const {session,panel,showList,owner}=state;
+      if(state.epoch===epoch&&state.token===token)return;
+      suspended=false;latest=Date.now();
+      const pending=refreshAuthScope();
+      const id=epoch;
+      Object.assign(state,{epoch:id,token});
+      await pending;
+      if(state!==restore||session!==verifiedSession||session.retry||id!==epoch)return;
+      if(active(current)&&current.temporary&&owner&&state.identity===session.identity){
+        state.temporary=true;
+        delete state.epoch;
+        return;
+      }
+      restore=null;
+      if(!active(current)||!ready()||!owner||owner!==current.owner||state.identity!==session.identity||token!==getAdminToken())return;
+      if(state.temporary&&state.prefix!==current.prefix)return;
+      if(state.store!==STORE_KEY||!preferences()?.keys.has(state.store))return;
+      replay(current,()=>{
+        if(panel)openBudget(panel);
+        if(showList)browse(showList);
+        if(typeof currentReport!=='undefined'&&currentReport&&el('unifiedReportSales'))refreshUnifiedReportSales(currentReport,el('unifiedReportSales').closest('#reportView')||document);
+      });
+    }
+    function checkAccount(){
+      const token=verifiedSession.pendingToken||verifiedSession.token;
+      if(token&&token!==getAdminToken()){
+        suspended=false;restore=null;verifiedSession={};authRole=null;
+        invalidateNamedPdf();lock();
+      }
+    }
+    function retryable(){
+      return verifiedSession.retry && (google() || !!verifiedSession.pendingToken);
+    }
+    function resume(){
+      checkAccount();
+      if((retryable()||(google()&&(suspended||current?.temporary)))&&!document.hidden&&navigator.onLine)void refresh();
+    }
+    try{
+      channel=new BroadcastChannel('journal-ui-v1');
+      channel.onmessage=({data})=>{
+        if(data==='lock'||(current?.owner===data?.owner&&current?.scope!==data?.scope)){
+          suspended=false;restore=null;verifiedSession.retry=false;delete verifiedSession.pendingToken;
+          lock('別タブで変更・再確認してください');
+        }
+      };
+    }catch{}
+    window.addEventListener('storage',checkAccount);
+    window.addEventListener('offline',suspend);window.addEventListener('online',resume);
+    suspendPage=suspend;window.addEventListener('pageshow',resume);
+    document.addEventListener('visibilitychange',()=>document.hidden?suspend():resume());
+    setInterval(()=>{
+      checkAccount();
+      if(!document.hidden&&navigator.onLine&&(retryable()||(google()&&current?.ready))&&Date.now()-latest>300000)void refresh();
+    },1000);
+    el('journalSyncRefresh').onclick=async()=>{
+      const button=el('journalSyncRefresh');
+      button.disabled=true;
+      try{await refresh()}finally{button.disabled=false}
+    };
+    const settings=el('journalSettings');
+    el('journalSettingsOpen').onclick=()=>{
+      if(!google()||el('journalSyncTools').hidden)return;
+      cancelClear();settings.showModal();void measure(current);
+    };
+    settings.onclose=cancelClear;
+    el('journalSettingsClose').onclick=()=>settings.close();
+    el('journalSyncClear').onclick=()=>{
+      if(!settings.open||!active(current)||!current.ready||!current.owner)return;
+      pendingClear=current;
+      el('journalSyncClear').hidden=true;
+      el('journalClearPrompt').hidden=false;
+      el('journalClearCancel').focus();
+    };
+    el('journalClearCancel').onclick=()=>{cancelClear();el('journalSyncClear').focus()};
+    el('journalClearConfirm').onclick=()=>{
+      const s=pendingClear;cancelClear();
+      if(settings.open&&google()&&active(s)&&s.owner===verifiedSession.owner)void purge(s.owner);
+    };
+    el('journalBrowse').onclick=browse;
+    latest=Date.now();
+  }
+  return {pull,hideResume,rememberView,preferences,selection,allowed,install,suspend:()=>suspendPage(),refresh:()=>el('journalSyncRefresh').click(),browse,closeViewer,lock,start,read,ready,purge,epoch:()=>epoch,stores:()=>current?.stores};
+})();
+</script>
 <script id="journal-store-budget">
 const StoreBudget = (() => {
   const iso = d => d.toISOString().slice(0,10);
@@ -22270,37 +22990,134 @@ const StoreBudget = (() => {
   function priorMonth(p) {
     return p.mode==='month' ? period(`${Number(p.from.slice(0,4))-1}${p.from.slice(4)}`,'month') : null;
   }
+  function previous(p,basis='weekday') {
+    if(p.mode==='month')return priorMonth(p);
+    if(p.mode==='week'||basis==='weekday')return period(shift(p.from,-364),p.mode);
+    if(p.from.endsWith('-02-29'))return null;
+    return period(`${Number(p.from.slice(0,4))-1}${p.from.slice(4)}`,'day');
+  }
   function total(rows) {
     const prior=sum(rows.map(r=>r.prior));
     const actual=sum(rows.map(r=>r.actual)), goal=sum(rows.map(r=>r.goal));
     const diff=actual!==null && goal!==null ? actual-goal : null;
     const yoy=actual!==null && prior>0 ? actual*100/prior : null;
-    return {actual,goal,diff,prior,yoy,rate:diff!==null && goal>0 ? actual/goal*100 : null};
+    const change=actual!==null && prior!==null ? actual-prior : null;
+    return {actual,goal,diff,prior,yoy,change,rate:diff!==null && goal>0 ? actual/goal*100 : null};
   }
-  let panel;
-  function close() { panel?.close(); panel?.remove(); panel=null; }
-  function open(stores,read,valid,sample=false) {
+  const fields=['actual','goal','prior'];
+  async function compare(query,keys,read,progress=()=>{}) {
+    const p=period(query.date,query.mode), prior=previous(p,query.basis);
+    const url='/pos-journals/store-comparison?'+new URLSearchParams({...query,stores:keys.join(',')});
+    let data;
+    try { data=await read(url); }
+    catch(error){
+      if(![404,405].includes(error?.status))throw error;
+      return legacy(keys,p,prior,read,progress);
+    }
+    const expected={ok:true,...query,from:p.from,to:p.to,prior_from:prior?.from??null,prior_to:prior?.to??null};
+    if(data?.error || Object.keys(expected).some(k=>data?.[k]!==expected[k]) ||
+      !Array.isArray(data.rows) || data.rows.length!==keys.length)throw Error('comparison');
+    const byKey=new Map(data.rows.map(r=>[r.store_key,r]));
+    return keys.map(key=>{
+      const row=byKey.get(key), errors=row?.errors;
+      if(!Array.isArray(errors) || new Set(errors).size!==errors.length ||
+        errors.some(k=>!fields.includes(k)||row[k]!==null) ||
+        fields.some(k=>row[k]!==null&&!Number.isSafeInteger(row[k])) ||
+        (!prior && (row.prior!==null || errors.includes('prior'))))throw Error('row');
+      return {actual:row.actual,goal:row.goal,prior:row.prior,errors};
+    });
+  }
+  async function legacy(keys,p,prior,read,progress) {
+    const rows=keys.map(()=>({errors:[],prior:prior?undefined:null}));
+    const jobs=keys.flatMap((key,i)=>fields.filter(f=>f!=='prior'||prior).map(field=>({key,i,field})));
+    let stopped=false;
+    async function worker(){
+      while(!stopped && jobs.length){
+        const {key,i,field}=jobs.shift();
+        try {
+          rows[i][field]=await (field==='goal'?budget(key,p,read):sales(key,field==='prior'?prior:p,read));
+        } catch(error){
+          if([401,403].includes(error?.status)||error?.name==='AbortError'){stopped=true;throw error}
+          rows[i][field]=null;
+          rows[i].errors.push(field);
+        }
+        if(!stopped)progress(rows);
+      }
+    }
+    await Promise.all(Array.from({length:4},worker));
+    return rows;
+  }
+  function cacheFor(valid,clock=Date.now) {
+    const entries=new Map();
+    let generation=0;
+    function cancel(){generation++}
+    function clear(){cancel();entries.clear()}
+    async function load(key,ttl,force,fetchRows,paint){
+      const id=++generation;
+      function active(){
+        if(id!==generation)return false;
+        if(valid())return true;
+        clear();return false;
+      }
+      if(!active())return;
+      const hit=entries.get(key), now=clock();
+      if(force || !hit || now<hit.at || now-hit.at>=ttl)entries.delete(key);
+      const cached=entries.get(key);
+      paint(cached?.rows??null,cached?.at??null,true);
+      try {
+        const rows=await fetchRows(part=>{if(active())paint(part,null,true)});
+        if(!active())return;
+        const at=clock();
+        entries.delete(key);
+        if(!Array.isArray(rows)||!rows.some(r=>r.errors.length))entries.set(key,{rows,at});
+        if(entries.size>32)entries.delete(entries.keys().next().value);
+        paint(rows,at,false);
+      } catch(error){
+        if(!active())return;
+        entries.clear();throw error;
+      }
+    }
+    return {load,cancel,clear};
+  }
+  let panel,dispose,snapshot=()=>null;
+  function close() {
+    dispose?.(); dispose=null;
+    panel?.close(); panel?.remove(); panel=null;
+  }
+  function open(stores,read,valid,initial) {
     close();
     if(!valid()) return;
     const d=panel=document.createElement('dialog');
     d.setAttribute('aria-label','店舗別 売上と予算');
-    d.style.cssText='padding:0;border:0;border-radius:15px;color:var(--text,#28251f);background:var(--surface,#fff);width:min(1020px,98vw);max-width:98vw;max-height:96dvh;margin:auto';
+    d.style.cssText='padding:0;border:0;border-radius:15px;color:var(--text,#28251f);background:var(--surface,#fff);width:min(1200px,98vw);max-width:98vw;max-height:96dvh;margin:auto';
     const host=document.createElement('div');d.append(host);
     const root=host.attachShadow({mode:'open'});
     root.innerHTML=`<style>
     *{box-sizing:border-box}section{padding:clamp(12px,3vw,32px);font:14px/1.5 'Hiragino Sans','Yu Gothic',sans-serif;font-variant-numeric:tabular-nums;--line:var(--border,#e5dfd4)}
     header,nav,.tools,.tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}header,nav{justify-content:space-between}h2{margin:0;font-size:clamp(17px,3vw,23px)}nav{margin:16px 0}button,input{min-height:44px;min-width:44px;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 10px;cursor:pointer}button:hover{border-color:#ad823c}button[aria-pressed=true]{background:#855915;color:white;border-color:transparent}.tabs button{padding:0 17px}input{width:150px}small,p{color:var(--text-2,#6b645a)}p{margin:10px 0}table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:right}th,td{padding:16px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th:first-child{text-align:left}thead{font-size:12px;color:var(--text-2,#6b645a)}tbody td:nth-child(2){font-weight:650}tbody tr:first-child{background:color-mix(in srgb,#c09746 13%,transparent);font-weight:bold}strong{font-size:17px;color:#148163}.bad{color:#ce3636}i{display:block;background:var(--line);height:5px;margin-top:5px;border-radius:3px;overflow:hidden}i b{display:block;height:100%;background:currentColor}small{display:block;font-weight:400}
     @media(max-width:740px){thead{display:none}tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 8px;border-bottom:1px solid var(--line)}td,th{display:block;border:0;padding:0}td:nth-child(4){grid-area:1/2}td:nth-child(2),td:last-child{text-align:left}td:not(:nth-child(4)):before{content:attr(data-label)' ';font-size:11px;font-weight:400;color:var(--text-2,#6b645a)}td:last-child{grid-column:1/-1}.tools{gap:4px}.tools input{width:139px;padding:0 2px}.tools button{padding:0 5px}.tabs{flex:1 0 100%;flex-wrap:nowrap}.tabs button{flex:1;padding:0 4px}.tools{width:100%;justify-content:space-between}p{font-size:12px;text-wrap:pretty}}
-    .prior[hidden]{display:none}.up{color:#107558}.ratio{font-weight:700}
-    @media(max-width:740px){td:nth-child(5){grid-column:1/-1;text-align:left}td:nth-child(6){text-align:left}td:nth-child(7){grid-column:2;text-align:right}td:nth-child(6)::before,td:nth-child(7)::before{display:block}}
+    [hidden]{display:none!important}.actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.actions div{display:flex;gap:4px}#refresh{margin-left:auto}#basis{font-size:13px}.up{color:#107558}.ratio{font-weight:700}
+    @media(max-width:740px){td:nth-child(5){grid-column:1/-1;text-align:left}td:nth-child(6){text-align:left}td:nth-child(7){grid-column:2;text-align:right}td:nth-child(6)::before,td:nth-child(7)::before{display:block}td:nth-child(8){grid-column:1/-1;text-align:left}}
     </style><section><header><h2>店舗別 売上と予算</h2><button id="close">閉じる</button></header>
     <nav><div class="tabs"><button data-mode="month">月別</button><button data-mode="week">週別</button><button data-mode="day">日別</button></div>
     <div class="tools"><button id="back" aria-label="前の期間">‹</button><input type="date" aria-label="基準日" min="2000-01-01" max="2099-12-31"><button id="next" aria-label="次の期間">›</button><button id="now">今日</button></div></nav>
-    <p role="status"></p><table><thead><tr><th>店舗</th><th>売上</th><th>予算</th><th>予算達成率</th><th>予算差額</th><th class="prior">前年同月売上</th><th class="prior">前年同月比</th></tr></thead><tbody></tbody></table><small id="basis"></small>
+    <div class="actions"><div id="choice" hidden><button data-basis="weekday">同曜日</button><button data-basis="date">同日付</button></div><button id="refresh">更新</button></div>
+    <small id="basis"></small><p role="status"></p>
+    <table><thead><tr><th>店舗</th><th>売上</th><th>予算</th><th>予算達成率</th><th>予算差額</th><th>前年売上</th><th>前年比</th><th>前年差額</th></tr></thead><tbody></tbody></table>
     <p>達成率 ＝ 売上 ÷ 期間予算。週は月曜〜日曜。進行中の期間も予算は全期間分です。</p><small>「—」は未登録・取得不可・計算対象外。未取得分を0円として合計しません。</small></section>`;
     const $=s=>root.querySelector(s), body=$('tbody'), date=$('input');
     const today=()=>iso(new Date(Date.now()+9*3600000));
-    let mode='month',version=0;
+    let mode='month',dayBasis='weekday',controller;
+    const keys=stores.map(s=>s.store_key);
+    function active(){
+      if(panel!==d || !d.open)return false;
+      if(valid())return true;
+      close();return false;
+    }
+    const cache=cacheFor(active);
+    const watch=setInterval(active,1000);
+    snapshot=()=>({mode,dayBasis,date:date.value});
+    dispose=()=>{snapshot=()=>null;clearInterval(watch);cache.clear();controller?.abort()};
     const money=v=>v===null?'—':v.toLocaleString('ja-JP')+'円';
     function row(name,values,note='') {
       const tr=body.insertRow(), title=document.createElement('th');
@@ -22308,7 +23125,7 @@ const StoreBudget = (() => {
       if(note){const n=document.createElement('small');n.textContent=note;title.append(n)}
       const {actual,goal,diff,rate}=values;
       function cell(label,text,bad){const td=tr.insertCell();td.dataset.label=label;td.textContent=text;if(bad)td.className='bad';return td}
-      cell('売上',money(actual),actual<0);cell('予算',money(goal));
+      cell('売上',money(actual),actual<0);cell('予算',money(goal),goal<0);
       const td=cell('達成率',rate===null?'—':'');
       if(rate!==null){
         const num=document.createElement('strong');
@@ -22318,71 +23135,92 @@ const StoreBudget = (() => {
         bar.style.width=Math.max(0,Math.min(rate,100))+'%';track.append(bar);num.append(track);td.append(num);
       }
       cell('予算差額',(diff>0?'+':'')+money(diff),diff<0);
-      if(mode==='month') {
-        const {prior,yoy}=values;
-        cell('前年同月売上',money(prior),prior<0);
-        const text=yoy===null?'—':yoy<100 && yoy>=99.95?'<100%':yoy.toFixed(1)+'%';
-        const ratio=cell('前年同月比',text,yoy!==null && yoy<100);
-        ratio.classList.add('ratio');
-        if(yoy>=100)ratio.classList.add('up');
-      }
+      const {prior,yoy,change}=values;
+      cell('前年売上',money(prior),prior<0);
+      const text=yoy===null?'—':yoy<100 && yoy>=99.95?'<100%':yoy.toFixed(1)+'%';
+      const ratio=cell('前年比',text,yoy!==null && yoy<100);
+      ratio.classList.add('ratio');
+      if(yoy>=100)ratio.classList.add('up');
+      cell('前年差額',(change>0?'+':'')+money(change),change<0);
     }
-    async function load() {
-      const id=++version;
-      body.replaceChildren();
-      $('#basis').textContent='';
-      for(const th of root.querySelectorAll('.prior'))th.hidden=mode!=='month';
-      if(!valid())return close();
-      if(!date.value || !date.validity.valid){$('p').textContent='基準日を選択してください';return}
-      const p=period(date.value,mode), prior=priorMonth(p);
-      if(prior)$('#basis').textContent=`前年同月比 ＝ 売上 ÷ ${prior.from.slice(0,7)}の月間売上。月途中も前年は月全体です。`;
-      const label=(sample?'サンプルデータ ｜ ':'')+p.from+(p.from===p.to?'':' 〜 '+p.to);
-      for(const b of root.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
-      const active=()=>id===version && d.open && panel===d && valid();
-      const get=url=>{if(!active())throw Error('expired');return read(url)};
-      $('p').textContent=label+'　集計中…';
-      const rows=[];
-      for(let i=0;i<stores.length && active();i+=3){
-        rows.push(...await Promise.all(stores.slice(i,i+3).map(async s=>{
-          const k=s.store_key;
-          const [a,b]=await Promise.allSettled([sales(k,p,get),budget(k,p,get)]);
-          let last=null, warning='';
-          if(prior && active()) {
-            try { last=await sales(k,prior,get); }
-            catch { warning='前年売上取得不可'; }
-          }
-          return {name:s.store_name,prior:last,actual:a.value??null,goal:b.value??null,note:[warning,a.status==='rejected'?'売上取得不可':a.value===null?'売上未登録':'',b.status==='rejected'?'予算取得不可':b.value===null?'予算未設定':''].filter(Boolean).join('・')};
-        })));
-      }
+    const range=p=>p.from===p.to?p.from:p.from+' 〜 '+p.to;
+    const names={actual:'売上',goal:'予算',prior:'前年売上'};
+    const status=$('[role=status]');
+    async function load(force=false) {
       if(!active())return;
-      $('p').textContent=label+'　'+rows.length+'店舗';
-      if(rows.length>1)row('合計',total(rows));
-      for(const r of rows)row(r.name,total([r]),r.note);
+      cache.cancel();controller?.abort();
+      body.replaceChildren();$('#basis').textContent='';
+      $('#choice').hidden=mode!=='day';
+      for(const b of root.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+      for(const b of root.querySelectorAll('[data-basis]'))b.setAttribute('aria-pressed',String(b.dataset.basis===dayBasis));
+      if(!date.value || !date.validity.valid){status.textContent='基準日を選択してください';return}
+      if(!keys.length){status.textContent='閲覧できる店舗がありません';return}
+      const basis=mode==='day'?dayBasis:'weekday';
+      JournalSync.hideResume();JournalSync.rememberView('comparison',date.value.slice(0,7));
+      const query={mode,date:date.value,basis};
+      const p=period(query.date,mode),prior=previous(p,basis);
+      const kind=mode==='month'?'前年同月・全月':basis==='date'?'前年同日付':'同曜日・364日前';
+      $('#basis').textContent=`対象：${range(p)}　比較（${kind}）：${prior?range(prior):'該当なし'}`;
+      controller=new AbortController();
+      const {signal}=controller;
+      function get(url){
+        if(signal.aborted || !active())throw new DOMException('expired','AbortError');
+        return read(url,{signal});
+      }
+      function paint(rows,at,busy){
+        body.replaceChildren();
+        const stamp=at===null?'':'　更新時刻 '+new Date(at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+        const failed=rows?.some(r=>r.errors.length);
+        status.textContent=keys.length+'店舗'+stamp+(busy?'　更新中…':'')+(failed?'　一部取得失敗':'');
+        const items=rows??keys.map(()=>({errors:[]}));
+        if(keys.length>1)row('合計',total(items));
+        items.forEach((r,i)=>{
+          const notes=r.errors.map(k=>names[k]+'取得失敗');
+          if(r.actual===null&&!r.errors.includes('actual'))notes.push('売上未登録');
+          if(r.goal===null&&!r.errors.includes('goal'))notes.push('予算未設定');
+          if(fields.some(k=>r[k]===undefined))notes.push('取得中…');
+          row(stores[i].store_name,total([r]),notes.join('・'));
+        });
+      }
+      try {
+        const key=[mode,p.from,basis].join(':');
+        await cache.load(key,p.to<today()?1800000:60000,force,
+          progress=>compare(query,keys,get,progress),paint);
+      } catch {
+        if(signal.aborted || !active())return;
+        body.replaceChildren();status.textContent='更新失敗。再度更新してください。';
+      }
     }
+    JournalSync.pull(d,()=>load(true),active);
+    $('#refresh').onclick=()=>typeof JournalSync!=='undefined'&&authScopeKind==='journal_google'?JournalSync.refresh():load(true);
+    for(const b of root.querySelectorAll('[data-basis]'))b.onclick=()=>{dayBasis=b.dataset.basis;load()};
     function move(dir){if(!date.value)return;const p=period(date.value,mode);date.value=shift(dir<0?p.from:p.to,dir);load()}
     $('#back').onclick=()=>move(-1);$('#next').onclick=()=>move(1);
-    date.onchange=load;$('#now').onclick=()=>{date.value=today();load()};
+    date.onchange=()=>load();$('#now').onclick=()=>{date.value=today();load()};
     for(const b of root.querySelectorAll('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;load()};
     $('#close').onclick=close;d.onclose=()=>{if(panel===d)close()};
-    document.body.append(d);d.showModal();date.value=today();load();
+    if(initial)({mode,dayBasis}=initial);
+    document.body.append(d);d.showModal();date.value=initial?.date||today();load();
   }
-  return {period,priorMonth,budget,sales,total,open,close};
+  return {snapshot:()=>snapshot(),cacheFor,compare,period,priorMonth,previous,budget,sales,total,open,close};
 })();
 </script>
 <script>
 const budgetBtn=document.getElementById('storeBudgetBtn');
-function budgetAccess(){return !!getAdminToken() && !!authRole && !MTALK_EMBED;}
+JournalSync.install();
+function budgetAccess(){return !!getAdminToken() && !!authRole && !MTALK_EMBED && JournalSync.ready();}
 budgetBtn.hidden=!budgetAccess();
-budgetBtn.onclick=()=>{
+budgetBtn.onclick=()=>openBudget();
+function openBudget(initial){
   if(!budgetAccess())return;
   const session=namedScope(), scope=authStoreScope, role=authRole;
   const stores=new Map();
   for(const s of listJournalStores()){
     const key=s.store_key.toLowerCase();
-    if(key && (!scope || key===scope.toLowerCase()))stores.set(key,{...s,store_key:key});
+    if(key && (!JournalSync.stores()||JournalSync.stores().includes(key)) && (!scope || key===scope.toLowerCase()))stores.set(key,{...s,store_key:key});
   }
-  StoreBudget.open([...stores.values()],url=>adminApiFetch(url,{method:'GET'}),
-    ()=>budgetAccess() && role===authRole && scope===authStoreScope && session.sameSession() && session.epoch===namedEpoch);
+  StoreBudget.open([...stores.values()],JournalSync.read,
+    ()=>budgetAccess() && role===authRole && scope===authStoreScope && session.sameSession() && session.epoch===namedEpoch,initial);
 };
 </script>
 </body>
