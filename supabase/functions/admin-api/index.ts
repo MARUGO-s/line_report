@@ -1,3 +1,4 @@
+import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_START, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, jstKey, reconcileToreta, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import { fetchUnifiedSalesSummary, validSalesDate } from '../_shared/sales_reconciliation.ts'
 import { discoverFoodCourtSalesRange, buildFoodCourtSalesContext, type FoodCourtSalesContext } from '../_shared/foodcourt_sales_context.ts'
 import { buildFoodCourtJournalDetail } from '../_shared/foodcourt_journal_detail.ts'
@@ -6762,6 +6763,8 @@ function slimChatScheduleReservation(item: Record<string, unknown>): Record<stri
   return {
     source: item.source ?? null,
     id: item.id ?? null,
+    sync_status: item.sync_status ?? null,
+    toreta_readonly: item.toreta_readonly === true,
     visit_at: item.visit_at ?? null,
     created_at: item.created_at ?? null,
     // OCR bookingDate has no field-level verification; do not send it as a booking date.
@@ -6989,9 +6992,59 @@ async function handleChatSchedule(
     calendarUrl.searchParams.set("source", "all")
     const calendar = await fetchReservationCalendarState(supabase, calendarUrl, true)
     const items = Array.isArray(calendar.items) ? calendar.items : []
-    reservations = items
+    const nativeItems = items
       .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
-      .map((row) => slimChatScheduleReservation(row))
+    if (storeKey === CAVACAVA_TORETA_STORE) {
+      const today = jstKey(new Date().toISOString())
+      const from = month + "-01"
+      const to = jstKey(buildJstMonthRange(month).endIso)
+      const {data, error} = await supabase.from(CAVACAVA_TORETA_TABLE)
+        .select("visit_date,captured_at,rows").gte("visit_date", from).lt("visit_date", to)
+      // On read failure, keep the original rows and explicitly label the unavailable Toreta state.
+      const snapshots = new Map((error ? [] : data ?? []).map(row=>[String(row.visit_date),validateSnapshot(row,String(row.visit_date))]))
+      const nativeRange=buildJstMonthRange(month)
+      const evidence=await supabase.rpc("cavacava_toreta_native_inputs",{p_start:nativeRange.startIso,p_end:nativeRange.endIso})
+      const allActive = nativeItems.filter(r=>r.manual_hidden!==true&&!explicitCancellation(r.reservation_type,r.reservation_detail))
+      const evidenceOk=!evidence.error&&Array.isArray(evidence.data)&&evidence.data.length<1000
+      const evidenceRows:Record<string,unknown>[]=evidenceOk?evidence.data as Record<string,unknown>[]:[]
+      const allCancelled = evidenceRows
+        .filter((r:Record<string,unknown>)=>r.source!=="manual"&&explicitCancellation(r.reservation_type,r.reservation_detail))
+        .map((r:Record<string,unknown>)=>buildReservationCalendarItem(r.source==="ikyu"?"ikyu":"tabelog",r,null))
+        .filter((r:Record<string,unknown>|null):r is Record<string,unknown>=>r!==null)
+      const days = new Set(nativeItems.filter(r=>r.manual_hidden!==true).map(r=>jstKey(String(r.visit_at ?? ""))))
+      for (const key of snapshots.keys()) days.add(key)
+      const merged: Array<Record<string, unknown>> = []
+      for (const day of days) {
+        const native = allActive.filter(r=>jstKey(String(r.visit_at ?? ""))===day)
+        if (day < today || day < CAVACAVA_TORETA_START) { merged.push(...nativeItems.filter(r=>r.manual_hidden!==true&&jstKey(String(r.visit_at??""))===day)); continue }
+        const identify = (n:Record<string,unknown>)=>({
+          visit_at:String(n.visit_at??""), customer_name:String(n.customer_name_label||n.customer_name||""),
+          customer_phone:String(n.customer_phone??""), party_size:n.party_size_label,
+          source:String(n.source??""),route:String(n.route_label??""),
+          external_no:externalReservationNo(n.reservation_detail),
+        })
+        const result = reconcileToreta(native, identify, !evidenceOk?null:snapshots.get(day)??null, new Date(),
+          allCancelled.map(identify))
+        for (const entry of result.items) {
+          if (entry.native) {
+            merged.push({...entry.native, sync_status:entry.label,
+              toreta_readonly:entry.toreta?.status==="active"})
+          } else if (entry.toreta) {
+            const t = entry.toreta
+            merged.push({
+              source:"toreta",id:t.id,visit_at:t.visit_at,
+              customer_name:t.customer_name,customer_name_label:t.customer_name,customer_phone:t.customer_phone,
+              party_size_label:String(t.party_size)+"名",route_label:t.route,plan_label:t.plan,
+              store_name:"Bistro CAVACAVA",reservation_detail:JSON.stringify({requestNote:t.tables ? "席: "+t.tables : ""}),
+              sync_status:entry.label,toreta_readonly:true,
+            })
+          }
+        }
+      }
+      reservations = merged.sort((a,b)=>String(a.visit_at).localeCompare(String(b.visit_at))).map(slimChatScheduleReservation)
+    } else {
+      reservations = nativeItems.map(slimChatScheduleReservation)
+    }
   }
 
   const range = buildJstMonthRange(month)
@@ -7020,7 +7073,9 @@ async function handleChatSchedule(
   }
 
   let reservationNote: string | null = null
-  if (!storeKey) {
+  if (storeKey === CAVACAVA_TORETA_STORE) {
+    reservationNote = "メール予約は先に表示。トレタ照合済・反映待ち・要確認を区別します。未確認日はメール分または前回情報のみです。照合要確認の件数は重複候補を含みます。"
+  } else if (!storeKey) {
     reservationNote = ctx.ambiguous
       ? "複数店舗のBotがいるため、予約を表示できません。"
       : "このルームに紐づく店舗予約がありません。"

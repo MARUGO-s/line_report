@@ -780,11 +780,11 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 
 - 公開コード入口: 46件
 - Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
-- 共有TypeScriptモジュール: 128件
+- 共有TypeScriptモジュール: 129件
 - 補助・運用・レガシーコード: 41件
 - admin-api静的ルート: 153件
-- SQL migrations: 325件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 140件
+- SQL migrations: 326件（全件の構文・関係はGraphify/knowledge:checkで監査）
+- テストファイル: 142件
 
 ### 公開画面・ブラウザコード
 
@@ -990,6 +990,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/reservation_ai_cache.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_calendar_link.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_calendar_link_request.ts` | RSV-01 / JAI-04 / DEV-02 |
+| `supabase/functions/_shared/reservation_cavacava_toreta_reconcile.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_image_registration.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_mail_rules.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/room_config_link.ts` | ADM-01 / OPS-01 / SEC-01 / DEV-02 |

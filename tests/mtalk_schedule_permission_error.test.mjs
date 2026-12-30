@@ -121,3 +121,30 @@ test("schedule shows timing on the real cards and sheets, never changes the visi
     assert.equal(requests.filter(p => p === "/chat-schedule").length, 1)
   } finally { window.close() }
 })
+
+test("CAVACAVA shows incoming mail pending and read-only Toreta phone booking",async()=>{
+  const reservations=[
+    {id:1,source:"tabelog",customer_name:"未反映テスト",visit_at:"2027-01-07T09:00:00Z",party_size_label:"2名",route_label:"食べログ",sync_status:"トレタ反映待ち"},
+    {id:2,source:"toreta",customer_name:"電話テスト",visit_at:"2027-01-07T10:00:00Z",party_size_label:"5名",route_label:"電話予約",sync_status:"トレタのみ",toreta_readonly:true},
+  ];
+  const paths=[];
+  const {window}=new JSDOM(html,{url:"https://offline.invalid/mtalk_schedule.html?group_id=5&month=2027-01",runScripts:"dangerously",
+    beforeParse(w){Object.assign(w,{
+      supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:"synthetic"}}})}})},
+      LINE_REPORT_PAGES:{adminApiUrl:p=>p},
+      fetch:async(url,init)=>{const path=new URL(url,"https://offline.invalid");paths.push(path.pathname);assert.equal(init?.method??"GET","GET");return {ok:true,json:async()=>({reservations,reservation_available:true,events:[],reservation_note:"照合要確認の件数は重複候補を含みます。"})}}
+    })}});
+  try{
+    await new Promise(r=>setTimeout(r,0));
+    const d=window.document,cards=[...d.querySelectorAll(".card-resv")];
+    assert.equal(cards.length,2);
+    assert.match(cards[0].textContent,/トレタ反映待ち/);
+    assert.match(cards[1].textContent,/5名.*電話予約.*トレタのみ/);
+    cards[1].click();
+    assert.match(d.querySelector("#detailSheet").textContent,/トレタ台帳で操作/);
+    assert.match(d.querySelector("#detailSheet").textContent,/アレルギー.*トレタで確認/);
+    assert.equal(d.querySelector("#detailCancelBtn"),null);
+    assert.equal(d.querySelector("#detailEditBtn"),null);
+    assert.deepEqual(paths,["/chat-schedule"]);
+  }finally{window.close()}
+});
