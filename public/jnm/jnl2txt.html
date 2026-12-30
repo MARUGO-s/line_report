@@ -22332,11 +22332,13 @@ const JournalSync=(()=>{
       };
     });
   }
-  async function purge(owner){
+  async function purge(owner,all=false){
+    // 所有者未確定の失効はロックのみ。全件削除は端末削除ボタンに限定。
+    if(!all&&!hex(owner))return;
     lock('保存データを削除中',true);
     const id=epoch;
     try{
-      await transaction(store=>owner?store.delete(IDBKeyRange.bound(owner+':',owner+':\uffff')):store.clear());
+      await transaction(store=>all?store.clear():store.delete(IDBKeyRange.bound(owner+':',owner+':\uffff')));
       if(epoch===id)status('端末保存を削除しました');
     }
     catch{if(epoch===id)status('削除に失敗しました')}
@@ -22419,7 +22421,9 @@ const JournalSync=(()=>{
   }
   async function read(path,{signal}={}){
     const s=current;
-    if(authScopeKind!=='journal_google'||MTALK_EMBED)return adminApiFetch(path,{method:'GET',storeComparison:true,cache:'no-store',signal,maxAttempts:1});
+    if(authScopeKind!=='journal_google'||MTALK_EMBED)return adminApiFetch(path,{method:'GET',storeComparison:true,cache:'no-store',signal});
+    guard(s,signal);
+    if(!s.ready)await s.starting;
     guard(s,signal);busy++;
     try{
       if(!s.legacy){
@@ -22431,9 +22435,13 @@ const JournalSync=(()=>{
     }catch(e){if(active(s)&&!signal?.aborted)status('取得失敗');throw e}
     finally{busy--}
   }
-  async function start(id){
+  function start(id){
     if(epoch!==id||authScopeKind!=='journal_google'||!['viewer','admin'].includes(authRole)||MTALK_EMBED||!getAdminToken())return;
     const s=current={token:getAdminToken(),controller:new AbortController(),storage:false};
+    s.starting=authorize(s);
+    return s.starting;
+  }
+  async function authorize(s){
     status('権限確認中');
     try{
       const a=await request(s,'/pos-journals/sync-access');
@@ -22610,20 +22618,27 @@ const JournalSync=(()=>{
   function install(){
     const google=()=>authScopeKind==='journal_google'&&!MTALK_EMBED&&verifiedSession.token===getAdminToken();
     let suspended=false,latest=0,restore;
+    function remember(){
+      if(restore?.session!==verifiedSession)restore={session:verifiedSession,panel:StoreBudget.snapshot(),showList:viewer?.querySelector('input')?.value,owner:current?.owner};
+      return restore;
+    }
     function suspend(){
       if(!google()&&!current&&!suspended)return;
-      if(!suspended)restore={panel:StoreBudget.snapshot(),showList:viewer?.querySelector('input')?.value,owner:current?.owner};
+      remember();
       suspended=true;lock('再確認が必要です');
     }
     async function refresh(){
       if(document.hidden||!getAdminToken()||MTALK_EMBED)return;
-      const session=verifiedSession;
-      const {panel,showList,owner}=restore||{panel:StoreBudget.snapshot(),showList:viewer?.querySelector('input')?.value,owner:current?.owner};
-      restore=null;const token=getAdminToken();
+      const state=remember(),token=getAdminToken();
+      const {session,panel,showList,owner}=state;
+      if(state.epoch===epoch&&state.token===token)return;
       suspended=false;latest=Date.now();
-      await refreshAuthScope();
-      if(session!==verifiedSession)return;
-      if(session.retry){restore={panel,showList,owner};return}
+      const pending=refreshAuthScope();
+      const id=epoch;
+      Object.assign(state,{epoch:id,token});
+      await pending;
+      if(state!==restore||session!==verifiedSession||session.retry||id!==epoch)return;
+      restore=null;
       if(!active(current)||!ready()||owner!==current.owner||token!==getAdminToken())return;
       if(panel)openBudget(panel);
       if(showList)browse(showList);
@@ -22647,7 +22662,7 @@ const JournalSync=(()=>{
       channel=new BroadcastChannel('journal-ui-v1');
       channel.onmessage=({data})=>{
         if(data==='lock'||(current?.owner===data?.owner&&current?.scope!==data?.scope)){
-          suspended=false;verifiedSession.retry=false;delete verifiedSession.pendingToken;
+          suspended=false;restore=null;verifiedSession.retry=false;delete verifiedSession.pendingToken;
           lock('別タブで変更・再確認してください');
         }
       };
@@ -22661,7 +22676,7 @@ const JournalSync=(()=>{
       if(!document.hidden&&navigator.onLine&&(retryable()||(google()&&current?.ready))&&Date.now()-latest>300000)void refresh();
     },1000);
     el('journalSyncRefresh').onclick=refresh;
-    el('journalSyncClear').onclick=()=>purge();
+    el('journalSyncClear').onclick=()=>purge(null,true);
     el('journalBrowse').onclick=browse;
     latest=Date.now();
   }
@@ -22905,7 +22920,7 @@ const StoreBudget = (() => {
       }
       try {
         const key=[mode,p.from,basis].join(':');
-        await cache.load(key,p.to<today()?1800000:60000,true,
+        await cache.load(key,p.to<today()?1800000:60000,force,
           progress=>compare(query,keys,get,progress),paint);
       } catch {
         if(signal.aborted || !active())return;
@@ -22916,7 +22931,7 @@ const StoreBudget = (() => {
     for(const b of root.querySelectorAll('[data-basis]'))b.onclick=()=>{dayBasis=b.dataset.basis;load()};
     function move(dir){if(!date.value)return;const p=period(date.value,mode);date.value=shift(dir<0?p.from:p.to,dir);load()}
     $('#back').onclick=()=>move(-1);$('#next').onclick=()=>move(1);
-    date.onchange=load;$('#now').onclick=()=>{date.value=today();load()};
+    date.onchange=()=>load();$('#now').onclick=()=>{date.value=today();load()};
     for(const b of root.querySelectorAll('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;load()};
     $('#close').onclick=close;d.onclose=()=>{if(panel===d)close()};
     if(initial)({mode,dayBasis}=initial);

@@ -4,6 +4,10 @@ import fs from 'node:fs';
 const html=fs.readFileSync(['../../public/jnm/','../web/','../web/public/jnm/'].map(dir=>new URL(dir+'jnl2txt.html',import.meta.url)).find(url=>fs.existsSync(url)),'utf8');
 const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 try {
+ console.log('Chrome',browser.version());
+ const failures=[];
+ function check(name,ok){console.log(name,ok?'PASS':'FAIL');if(!ok)failures.push(name)}
+ let salesAttempts=0,localRole=false;
  const ctx=await browser.newContext({serviceWorkers:'block'});
  ctx.setDefaultTimeout(4000);
  const errors=[],calls=[],origin='https://fixture.invalid';
@@ -30,7 +34,11 @@ try {
    if(path==='/reservations/ai-facts')json={totals:{reservation_count:8,guest_total:22},items:[{name:'NEVER-PERSIST'}]};
    if(path==='/auth/verify'){
      verifyCount++;if(!verify)return route.abort('internetdisconnected');
-     status=verify;json={ok:true,scopeKind:'journal_google',role:'viewer'};
+     status=verify;json={ok:true,scopeKind:localRole?'admin':'journal_google',role:'viewer'};
+   }
+   if(localRole&&path.endsWith('/sales-summary')){
+     assert.equal(req.method(),'GET');
+     return ++salesAttempts===1?route.fulfill({status:502,json:{error:'temporary'}}):route.fulfill({json:{totals:{gross_sales_yen:444}}});
    }
    if(path.endsWith('/sync-access'))accessCount++;
    if(path.endsWith('/sync-access')){status=access;await hold;json=status===200?{...base,key,stores:['a']}:{error:'unavailable'}}
@@ -58,6 +66,15 @@ try {
    await route.fulfill({json,status});
  });
  const page=await ctx.newPage();
+ const sales=()=>page.evaluate(()=>{
+   window.LINE_REPORT_SALES={render:(el,data)=>el.textContent=String(data.totals.gross_sales_yen)};
+   const box=document.createElement('div');box.id='unifiedReportSales';document.body.append(box);
+   currentReport={period:'2026-02-01'};
+   window.doneSales=refreshUnifiedReportSales(currentReport,document).then(()=>box.textContent);
+ });
+ localRole=true;await page.goto(origin);await page.waitForFunction(()=>JournalSync.ready());
+ await sales();check('non-Google GET retry',await page.evaluate(()=>doneSales)==='444'&&salesAttempts===2);
+ localRole=false;
  const api=await import('node:vm').then(vm=>vm.runInNewContext(html.split('<script id="journal-store-budget">')[1].split('</script>')[0]+';StoreBudget',{URLSearchParams}));
  function awaitPeriod(date,mode,basis){const p=api.period(date,mode),q=api.previous(p,basis);return {from:p.from,to:p.to,prior_from:q?.from??null,prior_to:q?.to??null}}
  const probe=await ctx.newPage();
@@ -117,15 +134,29 @@ try {
  await page.evaluate(()=>{window.loggedOut=true;setAuthUiState(false)});
  assert.ok(!(await amount.isVisible()));assert.ok((await records()).length);
  let release;hold=new Promise(r=>release=r);calls.length=0;
- await page.reload();await open();assert.equal(calls.length,0);assert.ok(!(await amount.isVisible()));
+ const starting=page.waitForRequest(r=>r.url().endsWith('/sync-access'));
+ await page.reload();await starting;
+ // レポートと認可対象を同じ店舗に固定。店舗変更による破棄とは分ける。
+ await page.evaluate(()=>applySelectedStore('a',{silent:true,skipOverrides:true}));
+ await sales();await open();assert.equal(calls.length,0);assert.ok(!(await amount.isVisible()));
+ const indexResponse=page.waitForResponse(r=>r.url().includes('/sync-index'),{timeout:10000});
  release();await page.waitForFunction(()=>document.querySelector('#journalSyncStatus')?.textContent.includes('確認済'));
+ check('sales await access',await page.evaluate(()=>doneSales)==='333');
+ await page.evaluate(()=>{currentReport=null;document.querySelector('#unifiedReportSales').remove()});
  await open();await amount.waitFor();assert.ok(calls.some(i=>i.path.includes('comparison')&&i.known===revision));
  for(const mode of ['week','day']){
    await page.locator(`[data-mode=${mode}]`).click();await amount.waitFor();
    assert.ok(calls.some(i=>i.path.includes('mode='+mode)));
  }
+ const revisit=()=>page.evaluate(()=>{
+   const root=document.querySelector('dialog div').shadowRoot;
+   root.querySelector('[data-mode=week]').click();
+   return root.textContent.includes('123,456円');
+ });
+ const updated=page.waitForResponse(r=>r.url().endsWith('/sync-read'));
+ check('TTL preview on revisit',await revisit());await updated;await amount.waitFor();
  await page.locator('#close:visible').first().click();
- await page.waitForResponse(r=>r.url().includes('/sync-index'));
+ await indexResponse;
  await page.waitForTimeout(500);
  assert.ok(calls.some(i=>i.path===download));
  await page.evaluate(async()=>{
@@ -159,8 +190,10 @@ try {
  await page.locator('dialog input[type=month]').fill('2024-02');
  await page.evaluate(()=>{window.answer=namedScope()});
  const accessCheck=page.waitForResponse(r=>r.url().endsWith('/sync-access'));
- await page.locator('dialog [data-refresh]').click();
+ await page.evaluate(()=>{document.querySelector('dialog [data-refresh]').click();JournalSync.refresh()});
  await accessCheck;
+ await page.waitForFunction(()=>JournalSync.ready());
+ check('duplicate refresh restores month',await page.locator('dialog input[type=month]').count()===1);
  await page.getByText('fixture.txt').waitFor();
  assert.equal(await page.locator('dialog input[type=month]').inputValue(),'2024-02');
  const detail=page.getByRole('button',{name:/日別詳細 2024-02-01/});
@@ -221,7 +254,10 @@ try {
  const inFlight=page.waitForRequest(r=>r.url().endsWith('/sync-access'));await refresh();await inFlight;
  await page.evaluate(()=>{setAuthUiState(false);setAuthUiState(true)});hold=null;access=403;await refresh();
  await page.waitForTimeout(200);unblock();await page.waitForTimeout(200);
- assert.equal(await page.evaluate(()=>!!JournalSync.ready()),false);assert.equal((await records()).length,0);
+ assert.equal(await page.evaluate(()=>!!JournalSync.ready()),false);
+ check('unknown owner access 403 keeps storage',(await records()).length>0);
+ await page.evaluate(()=>document.querySelector('#journalSyncClear').click());
+ await page.waitForFunction(()=>document.querySelector('#journalSyncStatus').textContent.includes('削除しました'));
  access=200;await refresh();await page.waitForFunction(()=>JournalSync.ready());
  await page.evaluate(()=>{window.loggedOut=true;setAuthUiState(false)});
  await page.evaluate(()=>{window.loggedOut=false;setAuthUiState(true)});
@@ -279,5 +315,16 @@ try {
  assert.deepEqual(await owners(),[oldOwner],'F05 scoped deletion');
  base.owner=oldOwner;await refresh();await page.waitForFunction(()=>JournalSync.ready());
  bookingStatus=401;await denied();await page.waitForTimeout(150);assert.deepEqual(await owners(),[]);
+ bookingStatus=200;
+ for(const status of [401,403]){
+   for(const owner of [oldOwner,'e'.repeat(64)]){
+     base.owner=owner;await page.reload();await page.waitForFunction(()=>JournalSync.ready());await direct();
+   }
+   const saved=await owners();assert.equal(saved.length,2);
+   verify=status;await page.reload();await page.waitForFunction(()=>!document.querySelector('#authCard').hidden);
+   assert.equal(await page.evaluate(()=>!!JournalSync.ready()),false);
+   check('unknown owner verify '+status,JSON.stringify(await owners())===JSON.stringify(saved));verify=200;
+ }
+ assert.deepEqual(failures,[]);
  assert.deepEqual(errors,[]);console.log('Chrome: encrypted re-entry OK');
 } finally {await browser.close()}
