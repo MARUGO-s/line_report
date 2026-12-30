@@ -2985,6 +2985,21 @@ function fillStoreSelectOptions(selectedKey, allowedKeys=JournalSync.preferences
     sel.title = '店舗を切り替えると、その店舗のジャーナル・分析だけを扱います';
   }
 }
+function legacyPickerEnabled(){
+  return !!authRole && !authStoreScope && !MTALK_EMBED && authScopeKind!=='journal_google' && !!verifiedSession.token && verifiedSession.token===getAdminToken();
+}
+function legacyPickerStore(){
+  if(!legacyPickerEnabled())return '';
+  const stores=listJournalStores();
+  for(const area of ['sessionStorage','localStorage']){
+    try{
+      const key=window[area].getItem('jnl2txt_selected_store_v1');
+      const found=stores.find(s=>s.store_key.toLowerCase()===key?.toLowerCase());
+      if(found)return found.store_key;
+    }catch(_){}
+  }
+  return stores.find(s=>s.store_key.toLowerCase()==='bistrocavacava')?.store_key||'';
+}
 async function applySelectedStore(nextKey, opts) {
   const options = opts || {};
   let key = String(nextKey || '').trim();
@@ -2997,12 +3012,21 @@ async function applySelectedStore(nextKey, opts) {
   }
   if (!key) key = authStoreScope || 'bistrocavacava';
   const prefs=JournalSync.preferences();
-  if(prefs&&!prefs.keys.has(key))return STORE_KEY;
+  if(prefs&&!prefs.keys.has(key)){
+    const picker=document.getElementById('storeSelect');
+    if(picker)picker.value=prefs.keys.has(STORE_KEY)?resolveJournalStoreOptionKey(STORE_KEY):'';
+    return STORE_KEY;
+  }
   const changed = key !== STORE_KEY;
   if (changed) {invalidateNamedPdf();if(typeof JournalSync!=='undefined')JournalSync.closeViewer();}
   STORE_KEY = key;
   updateFoodcourtBoostHelpVisibility(key);
   JournalSync.selection(key);
+  if(!prefs&&legacyPickerEnabled()&&!options.restoring&&listJournalStores().some(s=>s.store_key.toLowerCase()===key)){
+    for(const area of ['sessionStorage','localStorage']){
+      try{window[area].setItem('jnl2txt_selected_store_v1',key)}catch(_){}
+    }
+  }
   if(changed&&!options.restoring){JournalSync.hideResume();JournalSync.rememberView('home')}
   const sel = document.getElementById('storeSelect');
   // STORE_KEYは既存クラウド保存先に合わせて小文字のまま維持する。一方selectには
@@ -3044,9 +3068,9 @@ async function initJournalStoreSelect() {
   await pending;
   if(generation!==JournalSync.epoch()&&!verifiedSession.retry)return;
   if(!JournalSync.preferences()&&authRole){
-    const initial=authStoreScope||listJournalStores()[0]?.store_key;
+    const initial=authStoreScope||legacyPickerStore()||listJournalStores()[0]?.store_key;
     fillStoreSelectOptions(initial);
-    if(initial)await applySelectedStore(initial,{silent:true,skipOverrides:true});
+    if(initial)await applySelectedStore(initial,{silent:true,skipOverrides:true,restoring:true});
   }
   const sel = document.getElementById('storeSelect');
   if (sel && !storeSelectReady) {

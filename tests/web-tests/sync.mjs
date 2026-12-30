@@ -76,6 +76,9 @@ try {
  });
  localRole=true;await page.goto(origin);await page.waitForFunction(()=>JournalSync.ready());
  await sales();check('non-Google GET retry',await page.evaluate(()=>doneSales)==='444'&&salesAttempts===2);
+ await page.evaluate(()=>applySelectedStore('b',{silent:true,skipOverrides:true}));
+ await page.reload();await page.waitForFunction(()=>JournalSync.ready());
+ check('legacy restoration',await page.evaluate(()=>STORE_KEY==='b'&&document.querySelector('#storeSelect').value==='B'));
  localRole=false;
  const api=await import('node:vm').then(vm=>vm.runInNewContext(html.split('<script id="journal-store-budget">')[1].split('</script>')[0]+';StoreBudget',{URLSearchParams}));
  function awaitPeriod(date,mode,basis){const p=api.period(date,mode),q=api.previous(p,basis);return {from:p.from,to:p.to,prior_from:q?.from??null,prior_to:q?.to??null}}
@@ -110,6 +113,7 @@ try {
  assert.ok(await page.locator('#journalResume').isHidden());
  base.owner=ownerA;stores=['a'];await reload();
  assert.equal(await page.inputValue('#storeSelect'),'a');assert.ok(await page.locator('#journalResume').isHidden());
+ check('rejected selection',await page.evaluate(async()=>{document.querySelector('#storeSelect').value='B';await applySelectedStore('b');return STORE_KEY==='a'&&document.querySelector('#storeSelect').value==='a'}));
  console.log('safe inline re-entry, owner + permissions PASS');
  stores=['a'];
  const probe=await ctx.newPage();
