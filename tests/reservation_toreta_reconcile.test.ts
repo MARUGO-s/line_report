@@ -174,8 +174,8 @@ test("メール照会失敗でも取得済み電話予約を消さず、候補�
 test("CAVACAVAの予約詳細は予約経路と取込元を分離し、照合後も原本の取込元を維持", async () => {
   const html = readFileSync(new URL("../public/mtalk_schedule.html", import.meta.url), "utf8")
   const cases = [
-    {source: "toreta", route_label: "電話予約", sync_status: "トレタのみ", expected: "Web（トレタ）"},
-    {source: "toreta", route_label: "一休Web", sync_status: "照合要確認", expected: "Web（トレタ）"},
+    {source: "toreta", route_label: "電話予約", sync_status: "トレタのみ", expected: "Web（トレタ・Dot同期）"},
+    {source: "toreta", route_label: "一休Web", sync_status: "照合要確認", expected: "Web（トレタ・Dot同期）"},
     {source: "tabelog", route_label: "食べログ", sync_status: "トレタ反映待ち", expected: "メール（食べログ）"},
     {source: "tabelog", route_label: "食べログWEB", sync_status: "トレタ照合済", expected: "メール（食べログ）"},
     {source: "ikyu", route_label: "一休Web", sync_status: "照合要確認", expected: "メール（一休）"},

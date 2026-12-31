@@ -783,8 +783,8 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 - 共有TypeScriptモジュール: 129件
 - 補助・運用・レガシーコード: 42件
 - admin-api静的ルート: 162件
-- SQL migrations: 326件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 142件
+- SQL migrations: 327件（全件の構文・関係はGraphify/knowledge:checkで監査）
+- テストファイル: 143件
 
 ### 公開画面・ブラウザコード
 

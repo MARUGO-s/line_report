@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-31T04:34:31.867Z",
+  "generatedAt": "2026-12-31T04:50:51.761Z",
   "architectureHash": "b8389d8e0c5605bb002acc7a91498024d576b6526609ebbebcfb0d729f45dd76",
   "graph": {
-    "nodes": 7638,
-    "edges": 17323,
-    "communities": 632,
-    "builtAtCommit": "7345428cbf409569f04434bf40298ead49c944eb",
-    "sqlNodes": 953,
-    "sqlFiles": 329
+    "nodes": 7659,
+    "edges": 17295,
+    "communities": 623,
+    "builtAtCommit": "f7303de31a0d20b1c64964655d602e71a83cb3e7",
+    "sqlNodes": 957,
+    "sqlFiles": 330
   },
   "outputs": [
     "public/system-map/environment.html",

@@ -175,6 +175,12 @@
     .row { display: flex; gap: 10px; padding: 6px 0; font-size: 14px; }
     .row span { color: var(--muted); width: 88px; flex-shrink: 0; }
     .row div { color: var(--text); }
+    .row .toreta-lines, .toreta-lines { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+    .toreta-record { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0; }
+    .toreta-record summary { cursor: pointer; overflow-wrap: anywhere; }
+    .toreta-record p { margin: 6px 0; font-size: 13px; }
+    .toreta-record .history-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+
     .row.note span, .row.note div,
     .row.allergy span, .row.allergy div,
     .row.birthday span, .row.birthday div { color: var(--allergy-text); }
@@ -705,6 +711,7 @@
         rows.filter((row) => String(row.value || '').trim()).map((row) =>
           '<div class="row' + (row.cls ? ' ' + row.cls : '') + '"><span>' + escapeHtml(row.label) + '</span><div>' + escapeHtml(row.value) + '</div></div>'
         ).join('') +
+        (kind === 'reservation' && raw.toreta_detail ? renderToretaDetail(raw.toreta_detail) : '') +
         (kind === 'reservation' ? '<div id="reservationHistory"></div>' : '') +
         (kind === 'reservation' && raw.toreta_readonly ? '<div class="row"><span>変更・取消</span><div>トレタ台帳で操作してください。</div></div>' : '<div class="actions-row">' +
           '<button class="btn primary" type="button" id="detailEditBtn">編集・日付変更</button>' +
@@ -714,7 +721,7 @@
       $('detail').classList.remove('hidden');
       if ($('detailEditBtn')) $('detailEditBtn').onclick = () => openEditForm(kind, raw);
       if ($('detailCancelBtn')) $('detailCancelBtn').onclick = () => cancelCurrentItem(kind, raw);
-      if (kind === 'reservation' && raw.source !== 'toreta') {
+      if (kind === 'reservation' && (raw.source !== 'toreta' || payload?.store_key === 'bistrocavacava')) {
         renderReservationHistory({ loading: true });
         loadReservationHistory(raw);
       }
@@ -722,7 +729,7 @@
     // Use the original data source, not the booking channel or reconciliation status.
     function reservationImportSource(raw) {
       switch (raw.source) {
-        case 'toreta': return 'Web（トレタ）';
+        case 'toreta': return 'Web（トレタ・Dot同期）';
         case 'tabelog': return 'メール（食べログ）';
         case 'ikyu': return 'メール（一休）';
         case 'manual': return 'Mトーク登録（手入力・画像等）';
@@ -761,6 +768,54 @@
         { label: '店舗', value: raw.store_name || '', cls: '' },
       );
       return rows;
+    }
+    function toretaEventLabel(kind) {
+      return ({New:'新規受付',Edit:'変更',Cancelled:'キャンセル','Send SMS':'メッセージ送信（記録あり）'})[kind] || kind;
+    }
+    function formatToretaTime(raw) {
+      const label=String(raw || '');
+      const m=label.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/);
+      if(!m || Number(m[4])<1 || Number(m[4])>12 || Number(m[5])>59) return label;
+      const month=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[1])+1;
+      return m[3]+'年'+month+'月'+Number(m[2])+'日 '+String(Number(m[4])%12+(m[6]==='PM'?12:0)).padStart(2,'0')+':'+m[5];
+    }
+    function renderToretaDetail(detail) {
+      if(!detail || typeof detail!=='object') return '';
+      const history=Array.isArray(detail.history)?detail.history:null;
+      const lines=typeof detail.remarks_text==='string'?detail.remarks_text:'備考未取得';
+      const records=history ? history.map(h=>{
+        const heading=[toretaEventLabel(h.kind),formatToretaTime(h.recorded_at_label),h.staff].filter(Boolean).join(' / ');
+        return '<details class="toreta-record"><summary>'+escapeHtml(heading)+'</summary><div class="history-detail">'+escapeHtml(h.body)+'</div></details>';
+      }).join('') : '<p class="reservation-history-note">予約詳細の履歴は未取得です。</p>';
+      const sms=history?history.filter(h=>h.kind==='Send SMS'):[];
+      const sentNote=history?('<p class="reservation-history-note">'+escapeHtml(sms.length?'メッセージ送信記録 '+sms.length+'件（配信・既読は未確認）':'メッセージ送信記録なし')+'</p>'):'';
+      const captured=detail.history_captured_at?'確認日時：'+historyDateTimeLabel(detail.history_captured_at):'';
+      return '<section class="reservation-history"><h4>トレタ予約詳細</h4>'+
+        '<p class="reservation-history-note">トレタWebからDotが同期</p>'+
+        '<div class="row"><span>予約番号</span><div>'+escapeHtml(detail.toreta_id)+'</div></div>'+
+        (detail.tables?'<div class="row"><span>テーブル</span><div>'+escapeHtml(detail.tables)+'</div></div>':'')+
+        '<div class="row"><span>備考（トレタ）</span><div class="toreta-lines">'+escapeHtml(lines)+'</div></div>'+
+        '<div class="history-section-title">受付・変更・送信履歴</div>'+sentNote+records+
+        (captured?'<p class="reservation-history-note">'+escapeHtml(captured)+'</p>':'')+'</section>';
+    }
+    function renderToretaCustomerHistory(result) {
+      const panel=$('reservationHistory');
+      if(!panel)return;
+      if(result.history_source!=='toreta'){
+        panel.innerHTML='<section class="reservation-history"><h4>顧客・来店履歴（トレタ）</h4><p class="reservation-history-note">'+escapeHtml(result.history_note || 'トレタ顧客履歴は未確認です。')+'</p></section>';
+        return;
+      }
+      const summary=result.summary||{};
+      const items=Array.isArray(result.items)?result.items:[];
+      const summaryHtml=[['確認済み来店',summary.visit_count],['過去の有効予約',summary.reservation_count],['キャンセル予約',summary.cancelled_count],['今後の予約',summary.future_count]].map(([label,val])=>'<div class="history-summary-row"><span class="history-summary-label">'+escapeHtml(label)+'</span><span>'+escapeHtml(String(Number(val)||0))+'件</span></div>').join('');
+      const group=(title,rows)=>'<div class="history-section-title">'+escapeHtml(title)+'</div>'+
+        (rows.length?rows.map(r=>'<details class="toreta-record"><summary>'+escapeHtml([historyDateTimeLabel(r.visit_at),r.status_label,r.party_size_label,r.route_label].filter(Boolean).join(' / '))+'</summary>'+
+          (r.plan_label?'<p>'+escapeHtml(r.plan_label)+'</p>':'')+renderToretaDetail(r.toreta_detail)+'</details>').join(''):'<p class="reservation-history-note">該当する予約はありません。</p>');
+      panel.innerHTML='<section class="reservation-history"><h4>顧客・来店履歴（トレタ）</h4><p class="reservation-history-note">トレタWebからDotが同期（CAVACAVAのみ・表示中の予約を除く）</p>'+
+        '<div class="history-summary">'+summaryHtml+'</div>'+
+        group('過去の来店・予約',items.filter(r=>!r.future))+
+        group('今後の予約',items.filter(r=>r.future))+
+        (result.captured_at?'<p class="reservation-history-note">'+escapeHtml('確認日時：'+historyDateTimeLabel(result.captured_at))+'</p>':'')+'</section>';
     }
     function reservationHistoryPath(raw) {
       const query = new URLSearchParams({
@@ -815,6 +870,10 @@
       try {
         const result = await apiGet(reservationHistoryPath(raw));
         if (editing?.raw !== raw || editing?.mode !== 'view') return;
+        if (result.history_source === 'toreta' || result.history_source === 'toreta_unconfirmed') {
+          renderToretaCustomerHistory(result);
+          return;
+        }
         const current = Number(raw?.id || 0);
         const currentSource = String(raw?.source || '');
         const past = (Array.isArray(result.items) ? result.items : []).filter((item) => {
@@ -823,6 +882,12 @@
           return Number.isFinite(time) && time < Date.now();
         });
         renderReservationHistory({ items: past, summary: result.summary });
+        if (result.history_note && $('reservationHistory')) {
+          const note = document.createElement('p');
+          note.className = 'reservation-history-note';
+          note.textContent = result.history_note;
+          $('reservationHistory').prepend(note);
+        }
       } catch (error) {
         if (editing?.raw !== raw || editing?.mode !== 'view') return;
         renderReservationHistory({ error: error.message || '過去の予約履歴を読み込めませんでした。' });

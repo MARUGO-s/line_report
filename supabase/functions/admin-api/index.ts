@@ -1,3 +1,4 @@
+import { toretaDetail, toretaPhoneKey, uniqueToretaProfile, toretaCustomerHistoryResponse } from "./cavacava_toreta_history.ts"
 import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_START, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, jstKey, parseDateEvidence, reconcileToreta, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import { syncAccess, syncDirectory, syncIndex, syncRead } from './_live_shared/journal_sync.ts'
 import { compareStores } from './_live_shared/journal_comparison.ts'
@@ -7108,6 +7109,7 @@ function slimChatScheduleReservation(item: Record<string, unknown>): Record<stri
     id: item.id ?? null,
     sync_status: item.sync_status ?? null,
     toreta_readonly: item.toreta_readonly === true,
+    ...(item.toreta_detail ? { toreta_detail: item.toreta_detail } : {}),
     visit_at: item.visit_at ?? null,
     created_at: item.created_at ?? null,
     // OCR bookingDate has no field-level verification; do not send it as a booking date.
@@ -7373,7 +7375,8 @@ async function handleChatSchedule(
         for (const entry of result.items) {
           if (entry.native) {
             merged.push({...entry.native, sync_status:entry.label,
-              toreta_readonly:entry.toreta?.status==="active"})
+              toreta_readonly:entry.toreta?.status==="active",
+              toreta_detail:entry.toreta ? toretaDetail(entry.toreta) : null})
           } else if (entry.toreta) {
             const t = entry.toreta
             merged.push({
@@ -7381,7 +7384,7 @@ async function handleChatSchedule(
               customer_name:t.customer_name,customer_name_label:t.customer_name,customer_phone:t.customer_phone,
               party_size_label:String(t.party_size)+"名",route_label:t.route,plan_label:t.plan,
               store_name:"Bistro CAVACAVA",reservation_detail:JSON.stringify({requestNote:t.tables ? "席: "+t.tables : ""}),
-              sync_status:entry.label,toreta_readonly:true,
+              sync_status:entry.label,toreta_readonly:true,toreta_detail:toretaDetail(t),
             })
           }
         }
@@ -7419,7 +7422,7 @@ async function handleChatSchedule(
 
   let reservationNote: string | null = null
   if (storeKey === CAVACAVA_TORETA_STORE) {
-    reservationNote = "メール予約は先に表示。トレタ照合済・反映待ち・要確認を区別します。未確認日はメール分または前回情報のみです。日付相違・照合要確認の件数は重複候補を含みます。"
+    reservationNote = "確定予約はトレタを基準に表示。先着のメール予約も反映待ちとして保持し、照合済・要確認を区別します。未確認日はメール分または前回情報のみです。日付相違・照合要確認の件数は重複候補を含みます。"
   } else if (!storeKey) {
     reservationNote = ctx.ambiguous
       ? "複数店舗のBotがいるため、予約を表示できません。"
@@ -7438,6 +7441,40 @@ async function handleChatSchedule(
   }, 200)
 }
 
+async function loadCavacavaToretaCustomerHistory(
+  supabase: ReturnType<typeof createClient>,
+  source: string, id: number, target: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  let profile: Record<string, unknown> | null = null
+  if (source === "toreta") {
+    const {data: link,error} = await supabase.from("cavacava_toreta_customer_reservations")
+      .select("customer_ref,profile_snapshot_at").eq("toreta_id",id).maybeSingle()
+    if(error) throw {status:500,message:"トレタ顧客履歴の取得に失敗しました。"} satisfies AppError
+    if(!link||typeof link.customer_ref!=="string")return null
+    const {data,error:profileError}=await supabase.from("cavacava_toreta_customers")
+      .select("customer_ref,display_name,phonetic_name,formal_name,phone_key,captured_at")
+      .eq("customer_ref",link.customer_ref).maybeSingle()
+    if(profileError) throw {status:500,message:"トレタ顧客履歴の取得に失敗しました。"} satisfies AppError
+    if(!data||Date.parse(String(data.captured_at))!==Date.parse(String(link.profile_snapshot_at)))return null
+    profile=data
+  } else {
+    const phone=toretaPhoneKey(target.customer_phone)
+    if(phone.length<8)return null
+    const {data,error}=await supabase.from("cavacava_toreta_customers")
+      .select("customer_ref,display_name,phonetic_name,formal_name,phone_key,captured_at").eq("phone_key",phone).limit(20)
+    if(error)throw {status:500,message:"トレタ顧客履歴の取得に失敗しました。"} satisfies AppError
+    if(!Array.isArray(data)||data.length>=20)return null
+    profile=uniqueToretaProfile(data,target.customer_name,target.customer_phone)
+  }
+  if(!profile||typeof profile.customer_ref!=="string"||typeof profile.captured_at!=="string")return null
+  const {data:rows,error:historyError}=await supabase.from("cavacava_toreta_customer_reservations")
+    .select("toreta_id,visit_at,status_label,party_size,route,plan,tables,remarks_text,history,detail_captured_at")
+    .eq("customer_ref",profile.customer_ref).eq("profile_snapshot_at",profile.captured_at).limit(201)
+  if(historyError||!Array.isArray(rows)||rows.length>200)throw {status:500,message:"トレタ顧客履歴を完全に取得できませんでした。"} satisfies AppError
+  if(!rows.length)return null
+  return toretaCustomerHistoryResponse(profile,rows,{...target,id},source)
+}
+
 async function handleChatScheduleReservationHistory(
   req: Request,
   url: URL,
@@ -7450,6 +7487,10 @@ async function handleChatScheduleReservationHistory(
     ? source
     : null
   const id = Number(url.searchParams.get("id") ?? "")
+  if (source === "toreta" && storeKey === CAVACAVA_TORETA_STORE && Number.isSafeInteger(id) && id > 0) {
+    const result=await loadCavacavaToretaCustomerHistory(supabase,source,id,{id})
+    return json(result ?? {history_source:"toreta_unconfirmed",history_note:"トレタ顧客履歴は未確認です。",items:[]},200)
+  }
   const table = normalizedSource ? reservationEventTableForSource(normalizedSource) : null
   if (!normalizedSource || !table || !Number.isInteger(id) || id <= 0) {
     throw { status: 400, message: "予約を特定できません。" } satisfies AppError
@@ -7473,6 +7514,10 @@ async function handleChatScheduleReservationHistory(
   const targetItem = buildReservationCalendarItem(normalizedSource, target, null)
   if (!targetItem || !reservationCalendarItemMatchesStoreScope(targetItem, storeKey)) {
     throw { status: 404, message: "対象の予約が見つかりません。" } satisfies AppError
+  }
+  if(storeKey === CAVACAVA_TORETA_STORE){
+    const result=await loadCavacavaToretaCustomerHistory(supabase,normalizedSource,id,{...targetItem,customer_name:target.customer_name,customer_phone:target.customer_phone})
+    if(result)return json(result,200)
   }
   const customerName = toSafeString(target.customer_name)
   const customerPhone = toSafeString(target.customer_phone)
@@ -7530,6 +7575,7 @@ async function handleChatScheduleReservationHistory(
     .map((item) => toSafeString(item.visit_at))
     .sort((a, b) => b.localeCompare(a))[0] ?? null
   return json({
+    ...(storeKey === CAVACAVA_TORETA_STORE ? {history_source:"mtalk_fallback",history_note:"トレタ顧客履歴の照合は未確認です。Mトークの登録履歴を表示しています。"} : {}),
     customer_name: customerName,
     total: historyItems.length,
     summary: {
