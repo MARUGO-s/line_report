@@ -780,11 +780,11 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 
 - 公開コード入口: 46件
 - Edge Functions: 25件（一般向け分類 24 / 隔離配備 1）
-- 共有TypeScriptモジュール: 128件
-- 補助・運用・レガシーコード: 41件
-- admin-api静的ルート: 153件
-- SQL migrations: 325件（全件の構文・関係はGraphify/knowledge:checkで監査）
-- テストファイル: 140件
+- 共有TypeScriptモジュール: 129件
+- 補助・運用・レガシーコード: 42件
+- admin-api静的ルート: 162件
+- SQL migrations: 326件（全件の構文・関係はGraphify/knowledge:checkで監査）
+- テストファイル: 142件
 
 ### 公開画面・ブラウザコード
 
@@ -990,6 +990,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `supabase/functions/_shared/reservation_ai_cache.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_calendar_link.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_calendar_link_request.ts` | RSV-01 / JAI-04 / DEV-02 |
+| `supabase/functions/_shared/reservation_cavacava_toreta_reconcile.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_image_registration.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/reservation_mail_rules.ts` | RSV-01 / JAI-04 / DEV-02 |
 | `supabase/functions/_shared/room_config_link.ts` | ADM-01 / OPS-01 / SEC-01 / DEV-02 |
@@ -1041,6 +1042,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `scripts/parse-pos-journal.py` | JRN-02 / JRN-05 / DEV-04 |
 | `scripts/purge-sales-except-allowed-stores.mjs` | SAL-04 / SAL-06 / DEV-04 / SEC-01 |
 | `scripts/refresh-system-map.sh` | DEV-04 |
+| `scripts/safe-edge-deploy.mjs` | DEV-04 |
 | `scripts/search-knowledge-vault.mjs` | DEV-04 |
 | `scripts/setup-gas-clasp-properties.sh` | SAL-04 / SAL-06 / DEV-04 / SEC-01 |
 | `scripts/setup-gas-sync-config.sh` | SAL-04 / SAL-06 / DEV-04 / SEC-01 |
@@ -1065,6 +1067,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/auth/chat-journal-link-login` | SYS-02 / SEC-01 / DEV-02 |
 | `/auth/chat-journal-login` | SYS-02 / SEC-01 / DEV-02 |
 | `/auth/chat-media-login` | SYS-02 / SEC-01 / DEV-02 |
+| `/auth/google-session` | SYS-02 / SEC-01 / DEV-02 |
 | `/auth/link-login` | SYS-02 / SEC-01 / DEV-02 |
 | `/auth/logout` | SYS-02 / SEC-01 / DEV-02 |
 | `/auth/room-config-login` | SYS-02 / SEC-01 / DEV-02 |
@@ -1119,6 +1122,7 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/foodcourt/weekly-report` | FCT-01 / FCT-02 / FCT-03 / FCT-04 / DEV-02 |
 | `/foodcourt/weekly-report/list` | FCT-01 / FCT-02 / FCT-03 / FCT-04 / DEV-02 |
 | `/gmail/account` | RSV-01 / JAI-04 / DEV-02 |
+| `/journal/allowed-emails` | SYS-02 / ADM-01 / SEC-01 / DEV-02 |
 | `/media` | OPS-02 / OPS-04 / DEV-02 |
 | `/media/` | OPS-02 / OPS-04 / DEV-02 |
 | `/messages/search` | OPS-02 / DEV-02 |
@@ -1134,8 +1138,11 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/pos-journals/ai-history` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
 | `/pos-journals/ai-history/item` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
 | `/pos-journals/chat-pdf-history` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
+| `/pos-journals/chat-pdf-history/archive-only` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
+| `/pos-journals/chat-pdf-history/archive-review` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
 | `/pos-journals/chat-pdf-history/item` | JAI-01 / JAI-02 / JAI-04 / JAI-05 / DEV-02 |
 | `/pos-journals/cohort-compare` | JAI-03 / DEV-02 |
+| `/pos-journals/day-detail` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/download` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/file` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/knowledge` | KNW-01 / KNW-02 / DEV-02 |
@@ -1162,8 +1169,12 @@ Gmail自動取込、予約スクショ、予約表、本日の予約
 | `/pos-journals/saved-reports/html-offload` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/saved-reports/import` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/saved-reports/item` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
+| `/pos-journals/store-comparison` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/store-ops` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/stores` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
+| `/pos-journals/sync-access` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
+| `/pos-journals/sync-index` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
+| `/pos-journals/sync-read` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/trash` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/trash/item` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |
 | `/pos-journals/upload` | JRN-01 / JRN-02 / JRN-03 / JRN-04 / JRN-05 / DEV-02 |

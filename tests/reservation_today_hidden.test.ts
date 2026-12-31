@@ -3,12 +3,13 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import vm from "node:vm";
+import { externalReservationNo } from "../supabase/functions/_shared/reservation_cavacava_toreta_reconcile.ts";
 
 // Exercise the actual loader without starting Deno's server or sending messages.
 const source = readFileSync(new URL("../supabase/functions/reservation-today-cron/index.ts", import.meta.url), "utf8");
 const executable = stripTypeScriptTypes(source.slice(source.indexOf("type DbClient =")));
 const context = vm.createContext({
-  Deno: { serve() {} }, console, Intl, Date,
+  Deno: { serve() {} }, console, Intl, Date, externalReservationNo,
   resolveReceiptNamePartitionKey: () => "test-store",
 });
 vm.runInContext(executable, context);

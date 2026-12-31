@@ -348,6 +348,7 @@
       if (source === 'tabelog') return '食べログ';
       if (source === 'ikyu') return '一休';
       if (source === 'manual') return '手入力';
+      if (source === 'toreta') return 'トレタ';
       return source || '';
     }
     const BIRTHDAY_RE = /お誕生日|誕生日|バースデー|birthday|生誕/i;
@@ -625,7 +626,7 @@
             iso: row.visit_at,
             time: row.visit_time_label || timeLabel(row.visit_at),
             title: row.customer_name || '予約',
-            meta: [row.party_size_label, sourceLabel(row.source)].filter(Boolean).join(' / '),
+            meta: [row.party_size_label, row.sync_status ? row.route_label || sourceLabel(row.source) : sourceLabel(row.source), row.sync_status].filter(Boolean).join(' / '),
             plan: row.plan_label || '',
             raw: row,
           }));
@@ -705,15 +706,15 @@
           '<div class="row' + (row.cls ? ' ' + row.cls : '') + '"><span>' + escapeHtml(row.label) + '</span><div>' + escapeHtml(row.value) + '</div></div>'
         ).join('') +
         (kind === 'reservation' ? '<div id="reservationHistory"></div>' : '') +
-        '<div class="actions-row">' +
+        (kind === 'reservation' && raw.toreta_readonly ? '<div class="row"><span>変更・取消</span><div>トレタ台帳で操作してください。</div></div>' : '<div class="actions-row">' +
           '<button class="btn primary" type="button" id="detailEditBtn">編集・日付変更</button>' +
           '<button class="btn danger" type="button" id="detailCancelBtn">' + (kind === 'event' ? '削除' : 'キャンセル') + '</button>' +
-        '</div>' +
+        '</div>') +
         '<button class="close" type="button" onclick="closeDetail()">閉じる</button>';
       $('detail').classList.remove('hidden');
-      $('detailEditBtn').onclick = () => openEditForm(kind, raw);
-      $('detailCancelBtn').onclick = () => cancelCurrentItem(kind, raw);
-      if (kind === 'reservation') {
+      if ($('detailEditBtn')) $('detailEditBtn').onclick = () => openEditForm(kind, raw);
+      if ($('detailCancelBtn')) $('detailCancelBtn').onclick = () => cancelCurrentItem(kind, raw);
+      if (kind === 'reservation' && raw.source !== 'toreta') {
         renderReservationHistory({ loading: true });
         loadReservationHistory(raw);
       }
@@ -732,7 +733,8 @@
         { label: '人数', value: raw.party_size_label || '', cls: '' },
         { label: '経路', value: raw.route_label || sourceLabel(raw.source), cls: '' },
         { label: 'コース', value: plan, cls: '' },
-        { label: 'アレルギー', value: allergy || 'なし', cls: allergy ? 'note' : '' },
+        { label: 'アレルギー', value: allergy || (raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '' },
+        { label: '同期状態', value: raw.sync_status || '', cls: '' },
       ];
       if (birthday && birthday !== plan) {
         rows.push({ label: isBirthdayText(birthday) && !BIRTHDAY_RE.test(birthday) ? '記念日' : 'お誕生日', value: birthday, cls: 'note' });
