@@ -764,7 +764,7 @@
       }
       rows.push(
         { label: 'TEL', value: raw.customer_phone || '', cls: '' },
-        { label: '来店回数', value: raw.visit_count ? raw.visit_count + '回' : '', cls: '' },
+        { label: '来店回数', value: payload?.store_key !== 'bistrocavacava' && raw.visit_count ? raw.visit_count + '回' : '', cls: '' },
         { label: '店舗', value: raw.store_name || '', cls: '' },
       );
       return rows;
@@ -807,7 +807,7 @@
       }
       const summary=result.summary||{};
       const items=Array.isArray(result.items)?result.items:[];
-      const summaryHtml=[['確認済み来店',summary.visit_count],['過去の有効予約',summary.reservation_count],['キャンセル予約',summary.cancelled_count],['今後の予約',summary.future_count]].map(([label,val])=>'<div class="history-summary-row"><span class="history-summary-label">'+escapeHtml(label)+'</span><span>'+escapeHtml(String(Number(val)||0))+'件</span></div>').join('');
+      const summaryHtml=[['確認済み来店',summary.visit_count],['過去予約（取消除く）',summary.reservation_count],['キャンセル予約',summary.cancelled_count],['今後の予約',summary.future_count]].map(([label,val])=>'<div class="history-summary-row"><span class="history-summary-label">'+escapeHtml(label)+'</span><span>'+escapeHtml(String(Number(val)||0))+'件</span></div>').join('');
       const group=(title,rows)=>'<div class="history-section-title">'+escapeHtml(title)+'</div>'+
         (rows.length?rows.map(r=>'<details class="toreta-record"><summary>'+escapeHtml([historyDateTimeLabel(r.visit_at),r.status_label,r.party_size_label,r.route_label].filter(Boolean).join(' / '))+'</summary>'+
           (r.plan_label?'<p>'+escapeHtml(r.plan_label)+'</p>':'')+renderToretaDetail(r.toreta_detail)+'</details>').join(''):'<p class="reservation-history-note">該当する予約はありません。</p>');
