@@ -719,6 +719,16 @@
         loadReservationHistory(raw);
       }
     }
+    // Use the original data source, not the booking channel or reconciliation status.
+    function reservationImportSource(raw) {
+      switch (raw.source) {
+        case 'toreta': return 'Web（トレタ）';
+        case 'tabelog': return 'メール（食べログ）';
+        case 'ikyu': return 'メール（一休）';
+        case 'manual': return 'Mトーク登録（手入力・画像等）';
+        default: return '不明';
+      }
+    }
     function reservationDetailRows(raw) {
       const allergy = notableAllergy(raw.allergy_label);
       const birthday = notableBirthday(raw);
@@ -732,6 +742,8 @@
         { label: '予約者', value: raw.customer_name || '', cls: '' },
         { label: '人数', value: raw.party_size_label || '', cls: '' },
         { label: '経路', value: raw.route_label || sourceLabel(raw.source), cls: '' },
+        ...(payload?.store_key === 'bistrocavacava'
+          ? [{ label: '取込元', value: reservationImportSource(raw), cls: '' }] : []),
         { label: 'コース', value: plan, cls: '' },
         { label: 'アレルギー', value: allergy || (raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '' },
         { label: '同期状態', value: raw.sync_status || '', cls: '' },

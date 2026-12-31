@@ -170,3 +170,47 @@ test("メール照会失敗でも取得済み電話予約を消さず、候補�
   assert.ok(r.items.every(i=>i.label==="照合要確認"))
   assert.equal(r.items[1].toreta?.id,999)
 })
+
+test("CAVACAVAの予約詳細は予約経路と取込元を分離し、照合後も原本の取込元を維持", async () => {
+  const html = readFileSync(new URL("../public/mtalk_schedule.html", import.meta.url), "utf8")
+  const cases = [
+    {source: "toreta", route_label: "電話予約", sync_status: "トレタのみ", expected: "Web（トレタ）"},
+    {source: "toreta", route_label: "一休Web", sync_status: "照合要確認", expected: "Web（トレタ）"},
+    {source: "tabelog", route_label: "食べログ", sync_status: "トレタ反映待ち", expected: "メール（食べログ）"},
+    {source: "tabelog", route_label: "食べログWEB", sync_status: "トレタ照合済", expected: "メール（食べログ）"},
+    {source: "ikyu", route_label: "一休Web", sync_status: "照合要確認", expected: "メール（一休）"},
+    {source: "manual", route_label: "電話予約", sync_status: "トレタ照合済", expected: "Mトーク登録（手入力・画像等）"},
+    {source: "unknown", route_label: "一休Web", sync_status: "", expected: "不明"},
+  ]
+  for (const store_key of ["bistrocavacava", "other_store"]) {
+    for (const [i, entry] of cases.entries()) {
+      const row = {id: i + 1, customer_name: "合成予約", visit_at: "2027-01-09T02:30:00Z", party_size_label: "2名",
+        toreta_readonly: entry.source === "toreta" || entry.sync_status === "トレタ照合済", ...entry}
+      const {window} = new JSDOM(html, {url: "https://offline.invalid/mtalk_schedule.html?group_id=5&month=2027-01", runScripts: "dangerously",
+        beforeParse(w) {Object.assign(w, {
+          supabase: {createClient: () => ({auth: {getSession: async () => ({data: {session: {access_token: "synthetic"}}})}})},
+          LINE_REPORT_PAGES: {adminApiUrl: (p: string) => p},
+          fetch: async (url: string, init?: RequestInit) => {
+            const path = new URL(url, "https://offline.invalid")
+            assert.equal(path.origin, "https://offline.invalid")
+            assert.equal(init?.method ?? "GET", "GET")
+            if (path.pathname === "/chat-schedule/reservation-history") return {ok: true, json: async () => ({items: [], summary: {}})}
+            assert.equal(path.pathname, "/chat-schedule")
+            return {ok: true, json: async () => ({store_key, reservations: [row], reservation_available: true, events: []})}
+          }
+        })}})
+      try {
+        await new Promise(r => setTimeout(r, 0))
+        const card = window.document.querySelector<HTMLButtonElement>(".card-resv")
+        assert.ok(card)
+        card.click()
+        await new Promise(r => setTimeout(r, 0))
+        const detail = new Map([...window.document.querySelectorAll("#detailSheet .row")].map(e => [e.firstElementChild?.textContent, e.lastElementChild?.textContent]))
+        assert.equal(detail.get("経路"), entry.route_label)
+        assert.equal(detail.get("取込元"), store_key === "bistrocavacava" ? entry.expected : undefined)
+        assert.equal(detail.get("同期状態"), entry.sync_status || undefined)
+        assert.equal(Boolean(window.document.querySelector("#detailEditBtn")), !row.toreta_readonly)
+      } finally {window.close()}
+    }
+  }
+})

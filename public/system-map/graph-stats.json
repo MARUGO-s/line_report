@@ -1,10 +1,10 @@
 {
   "nodes": 7638,
-  "edges": 17324,
-  "communities": 629,
-  "builtAtCommit": "dfcf33796136ff28960e751a5fe87466a05dc213",
+  "edges": 17323,
+  "communities": 632,
+  "builtAtCommit": "7345428cbf409569f04434bf40298ead49c944eb",
   "sqlNodes": 953,
   "sqlFiles": 329,
-  "generatedAt": "2026-12-31T00:51:18.857Z",
+  "generatedAt": "2026-12-31T04:34:31.867Z",
   "modelVersion": 1
 }
