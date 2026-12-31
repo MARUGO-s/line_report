@@ -752,7 +752,7 @@
         ...(payload?.store_key === 'bistrocavacava'
           ? [{ label: '取込元', value: reservationImportSource(raw), cls: '' }] : []),
         { label: 'コース', value: plan, cls: '' },
-        { label: 'アレルギー', value: allergy || (raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '' },
+        { label: 'アレルギー', value: allergy || (raw.toreta_detail ? 'トレタ備考・予約詳細で確認（未判定）' : raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '' },
         { label: '同期状態', value: raw.sync_status || '', cls: '' },
       ];
       if (birthday && birthday !== plan) {

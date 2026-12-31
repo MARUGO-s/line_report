@@ -61,6 +61,7 @@ test("actual detail DOM shows complete raw notes and actor/time for both Toreta-
    const modal=window.document.querySelector("#detailSheet")!
    assert.match(modal.textContent!,/トレタWebからDotが同期/)
    assert.ok(modal.textContent!.includes(row.remarks_text))
+   assert.match(modal.textContent!,/トレタ備考・予約詳細で確認（未判定）/)
    assert.match(modal.textContent!,/メッセージ送信（記録あり）.*2026年12月12日 17:55.*合成担当者/)
    assert.ok(modal.textContent!.includes(event.body))
    assert.equal(modal.querySelectorAll("img").length,0)
