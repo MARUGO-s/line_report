@@ -9,7 +9,7 @@ test("CAVACAVA snapshot RLS denies direct web access and native input excludes o
     for(const name of ["manual","tabelog","ikyu"]) await db.exec(`create table public.${name}_reservation_visit_events(id bigint,customer_name text,customer_phone text,visit_at timestamptz,created_at timestamptz,reservation_type text,reservation_detail text,manual_hidden boolean,manual_store_key text);grant select on public.${name}_reservation_visit_events to service_role;`)
     await db.exec("create function public.reservation_visit_store_name(v text) returns text language sql immutable as $$ select (v::jsonb)->>'storeName' $$;")
     await db.exec("create function public.reservation_visit_extract_reservation_no(v text) returns text language sql immutable as $$ select nullif(trim((v::jsonb)->>'reservationNo'),'') $$; create function public.reservation_visit_looks_cancelled(t text,v text) returns boolean language sql immutable as $$ select t='cancel' $$;")
-    await db.exec(readFileSync(new URL("../supabase/migrations/20261230234252_cavacava_toreta_daily_snapshots.sql",import.meta.url),"utf8"))
+    await db.exec(readFileSync(new URL("../supabase/migrations/20261231005007_cavacava_toreta_daily_snapshots.sql",import.meta.url),"utf8"))
     await db.exec(`insert into public.tabelog_reservation_visit_events values
       (1,'TestA','000','2027-01-07T09:00Z',now(),'course','{"storeName":"BISTRO CAVA,CAVA"}',false,null),
       (2,'TestB','000','2027-01-07T09:00Z',now(),'course','{"storeName":"Other"}',false,null),

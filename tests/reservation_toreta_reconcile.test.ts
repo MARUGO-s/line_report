@@ -63,7 +63,7 @@ test("両読取経路で同じ照合を利用、対象店に限定、公開権�
   const admin=read("supabase/functions/admin-api/index.ts"),cron=read("supabase/functions/reservation-today-cron/index.ts")
   assert.match(admin,/if \(storeKey === CAVACAVA_TORETA_STORE\) \{[\s\S]*reconcileToreta/)
   assert.match(cron,/target.roomId === "mtalk-group-30" && storeKey === CAVACAVA_TORETA_STORE[\s\S]*reconcileToreta/)
-  const migration=read("supabase/migrations/20261230234252_cavacava_toreta_daily_snapshots.sql")
+  const migration=read("supabase/migrations/20261231005007_cavacava_toreta_daily_snapshots.sql")
   assert.match(migration,/enable row level security/)
   assert.match(migration,/revoke all .* from public, anon, authenticated/)
   assert.match(read("public/mtalk_schedule.html"),/raw.toreta_readonly/)
@@ -112,7 +112,7 @@ test("月一覧・当日まとめが同じ日付照合RPCを使用して共通�
   for(const file of ["admin-api","reservation-today-cron"]){
     const s=read("supabase/functions/"+file+"/index.ts")
     assert.match(s,/rpc\("cavacava_toreta_date_evidence"/)
-    assert.match(s,/reconcileToreta\([\s\S]*?,dateEvidence\)/)
+    assert.match(s,/reconcileToreta\([\s\S]*?,dateEvidence,evidenceOk\)/)
   }
   const cron=read("supabase/functions/reservation-today-cron/index.ts")
   assert.match(cron,/r.syncStatus/)
@@ -160,4 +160,13 @@ test("実際の予約一覧・朝のカードと本文が日付変更の両日�
       assert.match(msg("Bistro CAVACAVA",{year,month,day:dayNumber},reservations,syncNote),/1候補[\s\S]*日付相違・照合要確認/)
     }
   }
+})
+
+test("メール照会失敗でも取得済み電話予約を消さず、候補と表示する",()=>{
+  const phone={...t,id:999,route:"電話",customer_name:"電話予約",customer_phone:"09099999999"}
+  const r=reconcileToreta([n],x=>x,snap([t,phone]),now,[],[],false)
+  assert.equal(r.items.length,2)
+  assert.ok(r.uncertain)
+  assert.ok(r.items.every(i=>i.label==="照合要確認"))
+  assert.equal(r.items[1].toreta?.id,999)
 })

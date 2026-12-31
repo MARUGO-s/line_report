@@ -1,0 +1,12 @@
+{
+  "project": "hocbnifuactbvmyjraxy",
+  "functionTree": "7ef1dd5ae12c4e4c2822d5c8d6188f6a9609c2cc",
+  "configSha256": "b2623e15e8125133a47c0fb82c42842d8701841c16ec7f8dbfe175b92b70da5a",
+  "functions": {
+    "admin-api": {
+      "version": 1363,
+      "verifyJwt": false,
+      "bundleHash": "a85fc0a6bca1d3b2732c189b5b43ecd6133ccabd572c6b045a7f01b71fbe6126"
+    }
+  }
+}

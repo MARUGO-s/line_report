@@ -28,7 +28,7 @@ test("access events table is service-role only", () => {
 });
 
 test("admin-api records and lists access events", () => {
-  assert.match(adminApi, /from "\.\.\/_shared\/admin_access_log\.ts"/);
+  assert.match(adminApi, /from "\.\/_live_shared\/admin_access_log\.ts"/);
   assert.match(adminApi, /path === "\/access\/events"/);
   assert.match(adminApi, /async function fetchAdminAccessEvents\(/);
   assert.match(adminApi, /void recordCurrentAdminAccess\(/);

@@ -154,7 +154,7 @@ Deno.serve(async (req) => {
       const result = reconcileToreta(matched, n=>({
         visit_at:n.visitAtIso,customer_name:n.customerName??"",customer_phone:n.customerPhone??"",
         party_size:n.partySizeLabel,source:n.source,route:n.routeLabel,external_no:n.externalNo,
-      }),error||!evidenceOk?null:validateSnapshot(data,targetDate), new Date(), cancelledCavacava,dateEvidence)
+      }),error?null:validateSnapshot(data,targetDate), new Date(), cancelledCavacava,dateEvidence,evidenceOk)
       matched = result.items.map(entry=>{
         if (entry.native) return {...entry.native,syncStatus:entry.label}
         const t = entry.toreta!
@@ -164,6 +164,7 @@ Deno.serve(async (req) => {
           allergyLabel:"トレタで確認",syncStatus:entry.label}
       }).sort((a,b)=>a.visitAtIso.localeCompare(b.visitAtIso)) as NormalizedReservation[]
       syncNote = !result.fresh ? "トレタ未確認（メール分または前回情報）。予約台帳を確認してください。"
+        : !evidenceOk ? "メール照合未確認（取得済み予約も表示）。予約台帳を確認してください。"
         : dateEvidence===null ? "日付照合未確認（現在の取得分）。予約台帳を確認してください。"
         : result.uncertain ? "反映待ち・日付相違・照合要確認を含む場合があります。件数は候補数です。"
         : "トレタとM-talkの照合済（電話予約を含む）。"

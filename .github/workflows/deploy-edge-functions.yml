@@ -1,6 +1,7 @@
 name: Deploy Edge Functions
 
-# main への push で DB マイグレーションと Edge Functions を本番へ自動デプロイする。
+# main への push で確認済み差分の migration と関係する Edge Functions だけ配備。
+# 現行本番 bundle と直前 Git の差分が不明なら、一切書き込まず停止する。
 #
 # 設計:
 # - validate と deploy を同一ジョブにする。GitHub-hosted runner 枯渇時に
@@ -35,7 +36,7 @@ on:
 
 concurrency:
   group: deploy-edge-functions
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -48,6 +49,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         if: env.SKIP_TESTS != 'true'
@@ -102,6 +105,23 @@ jobs:
         with:
           version: 2.106.0
 
+      - name: Plan and verify live function bundles before writes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_HEAD: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then exit 1; fi
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            node scripts/safe-edge-deploy.mjs plan "$PUSH_HEAD" "$PUSH_HEAD" manual > "$RUNNER_TEMP/edge-plan.json"
+          else
+            node scripts/safe-edge-deploy.mjs plan "$PUSH_BEFORE" "$PUSH_HEAD" push > "$RUNNER_TEMP/edge-plan.json"
+          fi
+          node scripts/safe-edge-deploy.mjs preflight "$RUNNER_TEMP/edge-plan.json" > "$RUNNER_TEMP/edge-preflight.json"
+          cat "$RUNNER_TEMP/edge-preflight.json"
+
       - name: Link project and apply DB migrations
         id: db
         env:
@@ -113,67 +133,15 @@ jobs:
             echo "::warning::skip_db_push=true のため DB migration push をスキップします。"
             exit 0
           fi
-          if [ -z "${SUPABASE_DB_PASSWORD:-}" ]; then
-            echo "::error::SUPABASE_DB_PASSWORD が未設定です。"
-            exit 1
-          fi
-          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
-            echo "::error::SUPABASE_ACCESS_TOKEN が未設定です。"
-            exit 1
-          fi
+          if [ -z "${SUPABASE_DB_PASSWORD:-}" ]; then exit 1; fi
           supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          # remote-only 履歴ズレは repair してから push（×の原因を消す）
-          bash scripts/supabase-db-push-reconcile.sh
+          bash scripts/supabase-db-push-reconcile.sh "$RUNNER_TEMP/edge-preflight.json"
 
-      - name: Deploy all functions
+      - name: Deploy verified changed functions
         id: functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
-            echo "::error::SUPABASE_ACCESS_TOKEN が未設定です。"
-            exit 1
-          fi
-          mapfile -t FUNCS < <(
-            node -e "const m=require('./knowledge/supabase-ownership.json'); const isolated=new Set(m.isolatedFunctions||[]); for (const f of [...m.ownedFunctions].sort()) if (!isolated.has(f)) console.log(f)"
-          )
-          PRIORITY=(ai-analyze admin-api line-webhook)
-          ORDER=()
-          for p in "${PRIORITY[@]}"; do
-            for f in "${FUNCS[@]}"; do
-              if [ "$f" = "$p" ]; then ORDER+=("$f"); fi
-            done
-          done
-          for f in "${FUNCS[@]}"; do
-            skip=0
-            for p in "${PRIORITY[@]}"; do
-              if [ "$f" = "$p" ]; then skip=1; break; fi
-            done
-            if [ "$skip" -eq 0 ]; then ORDER+=("$f"); fi
-          done
-
-          failed=()
-          for name in "${ORDER[@]}"; do
-            ok=0
-            for attempt in 1 2 3 4; do
-              echo "::group::Deploy ${name} (attempt ${attempt})"
-              if supabase functions deploy "$name" --project-ref "$PROJECT_REF" --use-api; then
-                ok=1
-                echo "::endgroup::"
-                break
-              fi
-              echo "::endgroup::"
-              echo "::warning::Deploy ${name} attempt ${attempt} failed; waiting before retry"
-              sleep $((attempt * 15))
-            done
-            if [ "$ok" -ne 1 ]; then
-              failed+=("$name")
-            fi
-          done
-
-          if [ "${#failed[@]}" -gt 0 ]; then
-            echo "::error::Failed to deploy: ${failed[*]}"
-            exit 1
-          fi
-          echo "Deployed functions: ${ORDER[*]}"
+          # The helper rechecks every target version immediately before supabase functions deploy --use-api.
+          node scripts/safe-edge-deploy.mjs deploy "$RUNNER_TEMP/edge-preflight.json"

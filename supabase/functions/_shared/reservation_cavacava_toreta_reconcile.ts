@@ -127,7 +127,7 @@ export function isFresh(s: Snapshot, now = new Date()): boolean {
 }
 export function reconcileToreta<T>(
   nativeRows: T[], identify: (n:T)=>NativeIdentity, snapshot: Snapshot | null,
-  now = new Date(), cancelled: NativeIdentity[] = [], dateEvidence: DateEvidence[] | null = []
+  now = new Date(), cancelled: NativeIdentity[] = [], dateEvidence: DateEvidence[] | null = [], nativeEvidenceAvailable = true
 ): { items: SyncItem<T>[]; uncertain: boolean; fresh: boolean } {
   const dateEvidenceMap = new Map((dateEvidence??[]).map(r=>[r.source+":"+txt(r.external_no),r]))
   const dateConflict = (route:string,no:unknown,visitAt:string): boolean => {
@@ -154,7 +154,7 @@ export function reconcileToreta<T>(
   const nMatches = natives.map(n=>snapshot.rows.map((t,i)=>exact(n,t)?i:-1).filter(i=>i>=0))
   const tMatches = snapshot.rows.map((t)=>natives.map((n,i)=>exact(n,t)?i:-1).filter(i=>i>=0))
   const consumed = new Set<number>()
-  let uncertain = !fresh || dateEvidence===null
+  let uncertain = !fresh || dateEvidence===null || !nativeEvidenceAvailable
   const mailCancelled=(t:ToretaRow)=>cancellationConflict(media(t.route),t.external_no)||
     cancelled.some(n=>sameExternal(n,t)||sameCore(n,t))
   const items: SyncItem<T>[] = nativeRows.map((native,i)=>{
@@ -171,10 +171,10 @@ export function reconcileToreta<T>(
         uncertain=true
         return {native,toreta:t,label:"トレタ取消・メール確認"}
       }
-      if (["tabelog","ikyu"].includes(nativeRoute(natives[i])) &&
+      if (!nativeEvidenceAvailable || (["tabelog","ikyu"].includes(nativeRoute(natives[i])) &&
           (dateEvidence===null ||
            (!!txt(natives[i].external_no||t.external_no) &&
-            !dateEvidenceMap.has(nativeRoute(natives[i])+":"+txt(natives[i].external_no||t.external_no))))) {
+            !dateEvidenceMap.has(nativeRoute(natives[i])+":"+txt(natives[i].external_no||t.external_no)))))) {
         uncertain=true
         return {native,toreta:t,label:"照合要確認"}
       }
@@ -183,7 +183,7 @@ export function reconcileToreta<T>(
     }
     const ambiguity = snapshot.rows.some(t=>suspect(natives[i],t))
     uncertain = true
-    return {native,toreta:null,label:ambiguity?"照合要確認":fresh?"トレタ反映待ち":"トレタ未確認"}
+    return {native,toreta:null,label:ambiguity||!nativeEvidenceAvailable?"照合要確認":fresh?"トレタ反映待ち":"トレタ未確認"}
   })
   for (let i=0;i<snapshot.rows.length;i++) {
     const t=snapshot.rows[i]
@@ -193,7 +193,7 @@ export function reconcileToreta<T>(
     // email on a different day. Phone bookings stay independent.
     const webUnresolved = fresh && ["tabelog","ikyu"].includes(media(t.route)) &&
       (!txt(t.external_no) || dateEvidence===null || !dateEvidenceMap.has(media(t.route)+":"+txt(t.external_no)))
-    const ambiguous = webUnresolved || natives.some(n=>suspect(n,t))
+    const ambiguous = !nativeEvidenceAvailable || webUnresolved || natives.some(n=>suspect(n,t))
     if (crossDay || ambiguous || mailCancelled(t)) uncertain=true
     items.push({native:null,toreta:t,label:crossDay?"日付相違・照合要確認":mailCancelled(t)?"メール取消・トレタ確認":ambiguous?"照合要確認":fresh?"トレタのみ":"トレタ未確認"})
   }

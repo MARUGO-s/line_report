@@ -1,5 +1,6 @@
 {
   "imports": {
-    "@supabase/functions-js": "jsr:@supabase/functions-js@2"
+    "@supabase/functions-js": "jsr:@supabase/functions-js@2",
+    "postgres": "npm:postgres@3.4.7"
   }
 }
