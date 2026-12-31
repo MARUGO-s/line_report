@@ -1,7 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { reconcileToreta, validateSnapshot, type Snapshot, type ToretaRow, type NativeIdentity } from "../supabase/functions/_shared/reservation_cavacava_toreta_reconcile.ts"
+import { stripTypeScriptTypes } from "node:module"
+import { compileFunction } from "node:vm"
+import { JSDOM } from "jsdom"
+import { reconcileToreta, validateSnapshot, parseDateEvidence, type DateEvidence, type Snapshot, type ToretaRow, type NativeIdentity } from "../supabase/functions/_shared/reservation_cavacava_toreta_reconcile.ts"
 const now = new Date("2027-01-07T02:00:00Z")
 const t: ToretaRow={id:123,visit_at:"2027-01-07T09:00:00Z",customer_name:"テスト",customer_phone:"09000000000",party_size:2,route:"食べログWEB",plan:"席のみ",status:"active"}
 const n: NativeIdentity={visit_at:"2027-01-07T18:00:00+09:00",customer_name:"テスト",customer_phone:"+819000000000",party_size:"2名",source:"tabelog",route:"食べログ"}
@@ -64,4 +67,97 @@ test("両読取経路で同じ照合を利用、対象店に限定、公開権�
   assert.match(migration,/enable row level security/)
   assert.match(migration,/revoke all .* from public, anon, authenticated/)
   assert.match(read("public/mtalk_schedule.html"),/raw.toreta_readonly/)
+})
+
+test("同じ媒体番号の日付変更は移動前後の一覧と当日まとめで候補として保持",()=>{
+  for(const [oldDay,newDay] of [["2027-01-07","2027-01-08"],["2027-01-31","2027-02-01"]]){
+    const oldT={...t,visit_at:oldDay+"T09:00:00Z",external_no:"MOVE"}
+    const newN={...n,visit_at:newDay+"T18:00:00+09:00",external_no:"MOVE"}
+    const evidence:DateEvidence[]=[{source:"tabelog",external_no:"MOVE",native_dates:[newDay],toreta_dates:[oldDay],latest_cancelled:false}]
+    const localNow=new Date(oldDay+"T02:00:00Z")
+    const snapshot=(day:string,rows:ToretaRow[]):Snapshot=>({visit_date:day,captured_at:localNow.toISOString(),rows})
+    for(const [native,ss] of [[[],snapshot(oldDay,[oldT])],[[newN],snapshot(newDay,[])],[[newN],null]] as [NativeIdentity[],Snapshot|null][]){
+      const result=reconcileToreta(native,x=>x,ss,localNow,[],evidence)
+      assert.equal(result.items.length,1)
+      assert.equal(result.items[0].label,"日付相違・照合要確認")
+      assert.ok(result.uncertain)
+    }
+    const aligned:DateEvidence[]=[{...evidence[0],toreta_dates:[newDay]}]
+    const result=reconcileToreta([newN],x=>x,snapshot(newDay,[{...oldT,visit_at:newN.visit_at}]),localNow,[],aligned)
+    assert.equal(result.items.length,1);assert.equal(result.items[0].label,"トレタ照合済")
+    const oldResult=reconcileToreta([],x=>x as NativeIdentity,snapshot(oldDay,[]),localNow,[],aligned)
+    assert.equal(oldResult.items.length,0);assert.equal(oldResult.uncertain,false)
+  }
+})
+test("別媒体・同じ氏名電話の別日予約は関連づけず、確認不能な媒体予約は候補とする",()=>{
+  const evidence:DateEvidence[]=[{source:"ikyu",external_no:"MOVE",native_dates:["2027-01-08"],toreta_dates:[],latest_cancelled:false}]
+  const r=reconcileToreta([],x=>x as NativeIdentity,snap([{...t,external_no:"MOVE"}]),now,[],evidence)
+  assert.equal(r.items.length,1);assert.equal(r.items[0].label,"照合要確認")
+  const phone=reconcileToreta([],x=>x as NativeIdentity,snap([{...t,route:"電話",external_no:"MOVE"}]),now,[],evidence)
+  assert.equal(phone.items[0].label,"トレタのみ")
+  assert.ok(!phone.uncertain)
+})
+test("同日一致でも別日の有効候補が残る限り確定としない",()=>{
+  const evidence:DateEvidence[]=[{source:"tabelog",external_no:"MOVE",native_dates:["2027-01-07"],toreta_dates:["2027-01-07","2027-01-08"],latest_cancelled:false}]
+  const r=reconcileToreta([{...n,external_no:"MOVE"}],x=>x,snap([{...t,external_no:"MOVE"}]),now,[],evidence)
+  assert.equal(r.items.length,2);assert.ok(r.items.every(i=>i.label==="日付相違・照合要確認"))
+})
+test("日付照合RPCのエラー・不正データを確定としない",()=>{
+  assert.equal(parseDateEvidence(null),null)
+  assert.equal(parseDateEvidence([{source:"tabelog",external_no:"MOVE",native_dates:["bad"],toreta_dates:[],latest_cancelled:false}]),null)
+  assert.equal(reconcileToreta([n],x=>x,snap([t]),now,[],null).items[0].label,"照合要確認")
+})
+test("月一覧・当日まとめが同じ日付照合RPCを使用して共通照合に渡す",()=>{
+  const read=(p:string)=>readFileSync(new URL("../"+p,import.meta.url),"utf8")
+  for(const file of ["admin-api","reservation-today-cron"]){
+    const s=read("supabase/functions/"+file+"/index.ts")
+    assert.match(s,/rpc\("cavacava_toreta_date_evidence"/)
+    assert.match(s,/reconcileToreta\([\s\S]*?,dateEvidence\)/)
+  }
+  const cron=read("supabase/functions/reservation-today-cron/index.ts")
+  assert.match(cron,/r.syncStatus/)
+  assert.match(read("public/mtalk_schedule.html"),/row.sync_status/)
+})
+
+test("実際の予約一覧・朝のカードと本文が日付変更の両日を要確認として表示",async()=>{
+  const read=(p:string)=>readFileSync(new URL("../"+p,import.meta.url),"utf8")
+  const cron=read("supabase/functions/reservation-today-cron/index.ts")
+  const html=read("public/mtalk_schedule.html")
+  const between=(a:string,b:string)=>{const start=cron.indexOf(a),end=cron.indexOf(b,start+a.length);assert.ok(start>=0&&end>start);return cron.slice(start,end)}
+  const {buildTodayReservationChatCard:card,buildTodayReservationChatText:msg}=compileFunction(
+    stripTypeScriptTypes(between("function buildTodayReservationChatCard(","function buildReservationRow(")+between("function jstDateLabel(","// --- date helpers (JST) ---"))+
+    "\nreturn {buildTodayReservationChatCard,buildTodayReservationChatText};",["MAX_FLEX_ITEMS"]
+  )(20)
+  for(const [oldDay,newDay] of [["2027-01-07","2027-01-08"],["2027-01-31","2027-02-01"]]){
+    const movedT={...t,visit_at:oldDay+"T09:00:00Z",external_no:"MOVE"}
+    const movedN={...n,visit_at:newDay+"T18:00:00+09:00",external_no:"MOVE"}
+    const evidence:DateEvidence[]=[{source:"tabelog",external_no:"MOVE",native_dates:[newDay],toreta_dates:[oldDay],latest_cancelled:false}]
+    for(const day of [oldDay,newDay]){
+      const old=day===oldDay
+      const at=new Date(day+"T02:00:00Z")
+      const value=reconcileToreta(old?[]:[movedN],x=>x,{visit_date:day,captured_at:at.toISOString(),rows:old?[movedT]:[]},at,[],evidence)
+      assert.equal(value.items.length,1);assert.ok(value.uncertain)
+      const entry=value.items[0]
+      const row={id:123,source:old?"toreta":"tabelog",customer_name:"合成予約",visit_at:entry.native?.visit_at??entry.toreta!.visit_at,party_size_label:"2名",route_label:"食べログ",sync_status:entry.label,toreta_readonly:old}
+      const {window}=new JSDOM(html,{url:"https://offline.invalid/mtalk_schedule.html?group_id=5&month="+day.slice(0,7),runScripts:"dangerously",
+        beforeParse(w){Object.assign(w,{
+          supabase:{createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:"synthetic"}}})}})},
+          LINE_REPORT_PAGES:{adminApiUrl:(p:string)=>p},
+          fetch:async(url:string,init?:RequestInit)=>{const path=new URL(url,"https://offline.invalid");assert.equal(path.origin,"https://offline.invalid");assert.equal(path.pathname,"/chat-schedule");assert.equal(init?.method??"GET","GET");return {ok:true,json:async()=>({reservations:[row],reservation_available:true,events:[],reservation_note:"日付相違・照合要確認の件数は重複候補を含みます。"})}}
+        })}})
+      try{
+        await new Promise(r=>setTimeout(r,0))
+        const section=window.document.querySelector("#day-"+day)
+        assert.ok(section);assert.equal(section.querySelectorAll(".card-resv").length,1)
+        assert.match(section.textContent!,/日付相違・照合要確認/)
+      }finally{window.close()}
+      const [year,month,dayNumber]=day.split("-").map(Number)
+      const reservations=[{timeLabel:"18:00",customerName:"合成予約",partySizeLabel:"2名",routeLabel:"食べログ",syncStatus:entry.label}]
+      const syncNote="反映待ち・日付相違・照合要確認を含む場合があります。件数は候補数です。"
+      const built=card("Bistro CAVACAVA",{year,month,day:dayNumber},reservations,null,syncNote)
+      assert.match(built.header.subtitle,/1候補/)
+      assert.match(built.sections[0].items[0].note,/日付相違・照合要確認/)
+      assert.match(msg("Bistro CAVACAVA",{year,month,day:dayNumber},reservations,syncNote),/1候補[\s\S]*日付相違・照合要確認/)
+    }
+  }
 })

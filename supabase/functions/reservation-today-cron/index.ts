@@ -1,4 +1,4 @@
-import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, reconcileToreta, type NativeIdentity, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
+import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, parseDateEvidence, reconcileToreta, type NativeIdentity, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
 import { resolveStorePartitionKeyForRoom } from "../_shared/receipt_report_aggregate.ts"
@@ -129,6 +129,8 @@ Deno.serve(async (req) => {
       const {data,error} = await supabase.from(CAVACAVA_TORETA_TABLE)
         .select("visit_date,captured_at,rows").eq("visit_date",targetDate).maybeSingle()
       const evidence=await supabase.rpc("cavacava_toreta_native_inputs",{p_start:range.startIso,p_end:range.endIso})
+      const dateResult=await supabase.rpc("cavacava_toreta_date_evidence",{p_start:range.startIso,p_end:range.endIso})
+      const dateEvidence=dateResult.error?null:parseDateEvidence(dateResult.data)
       const cancelledCavacava:NativeIdentity[]=[]
       const evidenceOk=!evidence.error&&Array.isArray(evidence.data)&&evidence.data.length<1000
       if (evidenceOk) {
@@ -152,7 +154,7 @@ Deno.serve(async (req) => {
       const result = reconcileToreta(matched, n=>({
         visit_at:n.visitAtIso,customer_name:n.customerName??"",customer_phone:n.customerPhone??"",
         party_size:n.partySizeLabel,source:n.source,route:n.routeLabel,external_no:n.externalNo,
-      }),error||!evidenceOk?null:validateSnapshot(data,targetDate), new Date(), cancelledCavacava)
+      }),error||!evidenceOk?null:validateSnapshot(data,targetDate), new Date(), cancelledCavacava,dateEvidence)
       matched = result.items.map(entry=>{
         if (entry.native) return {...entry.native,syncStatus:entry.label}
         const t = entry.toreta!
@@ -162,7 +164,8 @@ Deno.serve(async (req) => {
           allergyLabel:"トレタで確認",syncStatus:entry.label}
       }).sort((a,b)=>a.visitAtIso.localeCompare(b.visitAtIso)) as NormalizedReservation[]
       syncNote = !result.fresh ? "トレタ未確認（メール分または前回情報）。予約台帳を確認してください。"
-        : result.uncertain ? "反映待ち・照合要確認を含みます。件数は候補数です。"
+        : dateEvidence===null ? "日付照合未確認（現在の取得分）。予約台帳を確認してください。"
+        : result.uncertain ? "反映待ち・日付相違・照合要確認を含む場合があります。件数は候補数です。"
         : "トレタとM-talkの照合済（電話予約を含む）。"
     }
 

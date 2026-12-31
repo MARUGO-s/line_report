@@ -16,6 +16,28 @@ export type NativeIdentity = {
 export type SyncLabel =
   | "トレタ照合済" | "トレタのみ" | "トレタ反映待ち" | "照合要確認"
   | "トレタ取消・メール確認" | "メール取消・トレタ確認" | "トレタ未確認"
+  | "日付相違・照合要確認"
+// Only media+external number are cross-date keys. Never use a name/phone across days.
+export type DateEvidence = {
+  source: "tabelog" | "ikyu"; external_no: string;
+  native_dates: string[]; toreta_dates: string[];
+  latest_cancelled: boolean;
+}
+export function parseDateEvidence(raw: unknown): DateEvidence[] | null {
+  if (!Array.isArray(raw) || raw.length >= 1000) return null
+  const seen = new Set<string>()
+  for (const row of raw) {
+    if (!row || !["tabelog","ikyu"].includes(row.source) ||
+        typeof row.external_no !== "string" || !row.external_no.trim() ||
+        typeof row.latest_cancelled !== "boolean" ||
+        ![row.native_dates,row.toreta_dates].every(days=>Array.isArray(days)&&
+          days.every(day=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)))) return null
+    const key = row.source + ":" + row.external_no
+    if (seen.has(key)) return null
+    seen.add(key)
+  }
+  return raw as DateEvidence[]
+}
 export type SyncItem<T> = { native: T | null; toreta: ToretaRow | null; label: SyncLabel }
 export function jstKey(iso: string): string {
   const n = Date.parse(iso)
@@ -105,10 +127,22 @@ export function isFresh(s: Snapshot, now = new Date()): boolean {
 }
 export function reconcileToreta<T>(
   nativeRows: T[], identify: (n:T)=>NativeIdentity, snapshot: Snapshot | null,
-  now = new Date(), cancelled: NativeIdentity[] = []
+  now = new Date(), cancelled: NativeIdentity[] = [], dateEvidence: DateEvidence[] | null = []
 ): { items: SyncItem<T>[]; uncertain: boolean; fresh: boolean } {
+  const dateEvidenceMap = new Map((dateEvidence??[]).map(r=>[r.source+":"+txt(r.external_no),r]))
+  const dateConflict = (route:string,no:unknown,visitAt:string): boolean => {
+    if (!txt(no) || !["tabelog","ikyu"].includes(route)) return false
+    const evidence = dateEvidenceMap.get(route+":"+txt(no))
+    if (!evidence) return false
+    const current = jstKey(visitAt)
+    return [...evidence.native_dates,...evidence.toreta_dates].some(day=>day!==current)
+  }
+  const cancellationConflict = (route:string,no:unknown) =>
+    !!txt(no)&&dateEvidenceMap.get(route+":"+txt(no))?.latest_cancelled===true
+  const nativeDateConflict = (n:NativeIdentity) => dateConflict(nativeRoute(n),n.external_no,n.visit_at)
+  const toretaDateConflict = (t:ToretaRow) => dateConflict(media(t.route),t.external_no,t.visit_at)
   if (!snapshot) return {
-    items:nativeRows.map(native=>({native,toreta:null,label:"トレタ未確認"})),
+    items:nativeRows.map(native=>({native,toreta:null,label:nativeDateConflict(identify(native))?"日付相違・照合要確認":"トレタ未確認"})),
     uncertain:true, fresh:false,
   }
   const fresh = isFresh(snapshot,now)
@@ -120,16 +154,29 @@ export function reconcileToreta<T>(
   const nMatches = natives.map(n=>snapshot.rows.map((t,i)=>exact(n,t)?i:-1).filter(i=>i>=0))
   const tMatches = snapshot.rows.map((t)=>natives.map((n,i)=>exact(n,t)?i:-1).filter(i=>i>=0))
   const consumed = new Set<number>()
-  let uncertain = !fresh
-  const mailCancelled=(t:ToretaRow)=>cancelled.some(n=>sameExternal(n,t)||sameCore(n,t))
+  let uncertain = !fresh || dateEvidence===null
+  const mailCancelled=(t:ToretaRow)=>cancellationConflict(media(t.route),t.external_no)||
+    cancelled.some(n=>sameExternal(n,t)||sameCore(n,t))
   const items: SyncItem<T>[] = nativeRows.map((native,i)=>{
     const hits = nMatches[i]
+    if (nativeDateConflict(natives[i]) || hits.some(h=>toretaDateConflict(snapshot.rows[h]))) {
+      uncertain=true
+      // Preserve both candidates; a same-day exact match cannot resolve a different active day.
+      return {native,toreta:null,label:"日付相違・照合要確認"}
+    }
     if (hits.length === 1 && tMatches[hits[0]].length === 1) {
       const t = snapshot.rows[hits[0]]
       consumed.add(hits[0])
       if (t.status === "cancelled") {
         uncertain=true
         return {native,toreta:t,label:"トレタ取消・メール確認"}
+      }
+      if (["tabelog","ikyu"].includes(nativeRoute(natives[i])) &&
+          (dateEvidence===null ||
+           (!!txt(natives[i].external_no||t.external_no) &&
+            !dateEvidenceMap.has(nativeRoute(natives[i])+":"+txt(natives[i].external_no||t.external_no))))) {
+        uncertain=true
+        return {native,toreta:t,label:"照合要確認"}
       }
       if (mailCancelled(t)) { uncertain=true; return {native,toreta:t,label:"メール取消・トレタ確認"} }
       return {native,toreta:t,label:fresh?"トレタ照合済":"トレタ未確認"}
@@ -141,9 +188,14 @@ export function reconcileToreta<T>(
   for (let i=0;i<snapshot.rows.length;i++) {
     const t=snapshot.rows[i]
     if (consumed.has(i) || t.status !== "active") continue
-    const ambiguous = natives.some(n=>suspect(n,t))
-    if (ambiguous || mailCancelled(t)) uncertain=true
-    items.push({native:null,toreta:t,label:mailCancelled(t)?"メール取消・トレタ確認":ambiguous?"照合要確認":fresh?"トレタのみ":"トレタ未確認"})
+    const crossDay = toretaDateConflict(t)
+    // A web booking without a stable number cannot be declared independent of an
+    // email on a different day. Phone bookings stay independent.
+    const webUnresolved = fresh && ["tabelog","ikyu"].includes(media(t.route)) &&
+      (!txt(t.external_no) || dateEvidence===null || !dateEvidenceMap.has(media(t.route)+":"+txt(t.external_no)))
+    const ambiguous = webUnresolved || natives.some(n=>suspect(n,t))
+    if (crossDay || ambiguous || mailCancelled(t)) uncertain=true
+    items.push({native:null,toreta:t,label:crossDay?"日付相違・照合要確認":mailCancelled(t)?"メール取消・トレタ確認":ambiguous?"照合要確認":fresh?"トレタのみ":"トレタ未確認"})
   }
   return {items,uncertain,fresh}
 }

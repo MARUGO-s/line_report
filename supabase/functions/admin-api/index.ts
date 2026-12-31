@@ -1,4 +1,4 @@
-import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_START, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, jstKey, reconcileToreta, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
+import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_START, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, jstKey, parseDateEvidence, reconcileToreta, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import { fetchUnifiedSalesSummary, validSalesDate } from '../_shared/sales_reconciliation.ts'
 import { discoverFoodCourtSalesRange, buildFoodCourtSalesContext, type FoodCourtSalesContext } from '../_shared/foodcourt_sales_context.ts'
 import { buildFoodCourtJournalDetail } from '../_shared/foodcourt_journal_detail.ts'
@@ -7004,6 +7004,8 @@ async function handleChatSchedule(
       const snapshots = new Map((error ? [] : data ?? []).map(row=>[String(row.visit_date),validateSnapshot(row,String(row.visit_date))]))
       const nativeRange=buildJstMonthRange(month)
       const evidence=await supabase.rpc("cavacava_toreta_native_inputs",{p_start:nativeRange.startIso,p_end:nativeRange.endIso})
+      const dateResult=await supabase.rpc("cavacava_toreta_date_evidence",{p_start:nativeRange.startIso,p_end:nativeRange.endIso})
+      const dateEvidence=dateResult.error?null:parseDateEvidence(dateResult.data)
       const allActive = nativeItems.filter(r=>r.manual_hidden!==true&&!explicitCancellation(r.reservation_type,r.reservation_detail))
       const evidenceOk=!evidence.error&&Array.isArray(evidence.data)&&evidence.data.length<1000
       const evidenceRows:Record<string,unknown>[]=evidenceOk?evidence.data as Record<string,unknown>[]:[]
@@ -7024,7 +7026,7 @@ async function handleChatSchedule(
           external_no:externalReservationNo(n.reservation_detail),
         })
         const result = reconcileToreta(native, identify, !evidenceOk?null:snapshots.get(day)??null, new Date(),
-          allCancelled.map(identify))
+          allCancelled.map(identify),dateEvidence)
         for (const entry of result.items) {
           if (entry.native) {
             merged.push({...entry.native, sync_status:entry.label,
@@ -7074,7 +7076,7 @@ async function handleChatSchedule(
 
   let reservationNote: string | null = null
   if (storeKey === CAVACAVA_TORETA_STORE) {
-    reservationNote = "メール予約は先に表示。トレタ照合済・反映待ち・要確認を区別します。未確認日はメール分または前回情報のみです。照合要確認の件数は重複候補を含みます。"
+    reservationNote = "メール予約は先に表示。トレタ照合済・反映待ち・要確認を区別します。未確認日はメール分または前回情報のみです。日付相違・照合要確認の件数は重複候補を含みます。"
   } else if (!storeKey) {
     reservationNote = ctx.ambiguous
       ? "複数店舗のBotがいるため、予約を表示できません。"
