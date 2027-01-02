@@ -7094,22 +7094,6 @@ async function fetchChatMediaView(req: Request, supabase: ReturnType<typeof crea
   return { items, total, has_more: offset + items.length < total, generated_at: new Date().toISOString() }
 }
 
-function reservationPointLabel(parsed: Record<string, unknown> | null, text: string): string {
-  // Point redemption (一休/食べログ) staff must apply at checkout. Prefer a dedicated
-  // numeric field from the importer; fall back to parsing "N ポイント利用" from the text.
-  const raw = parsed?.points ?? parsed?.pointUsage ?? parsed?.point_usage ?? parsed?.vPointUsage ?? parsed?.point
-  let n: number | null = null
-  if (typeof raw === "number" && Number.isFinite(raw)) n = Math.trunc(raw)
-  else if (typeof raw === "string") { const m = raw.replace(/[,，]/g, "").match(/\d+/); if (m) n = parseInt(m[0], 10) }
-  if ((n == null || n <= 0) && text) {
-    const t = text.replace(/[,，]/g, "")
-    const m = t.match(/(?:(?:ご)?利用(?:[VＶ])?ポイント数?|(?:[VＶ])?ポイント(?:利用|使用))\s*[:：]?\s*(\d+)/) ??
-      t.match(/(\d+)\s*(?:[VＶ])?ポイント(?:を)?(?:ご)?(?:利用|使用)/)
-    if (m) n = parseInt(m[1], 10)
-  }
-  return n != null && n > 0 ? `${n}ポイント利用` : ""
-}
-
 function slimChatScheduleReservation(
   item: Record<string, unknown>,
   display?: "cavacava-month",
@@ -7122,13 +7106,6 @@ function slimChatScheduleReservation(
   const request = parsed?.requestNote ?? parsed?.request_note
   const requestNoteLabel = normalizeCalendarText(request ?? parsed?.notes ?? parsed?.note, 160) || ""
   const dislikesLabel = normalizeCalendarText(parsed?.dislikes, 120) || ""
-  // Point redemption must reflect what is RECORDED as redeemed for this booking: the
-  // dedicated `points` field (from the importer) or provider-originated notes/plan only.
-  // Never scan the customer 要望 (requestNote): an aspirational/past mention like
-  // 「次回は5000ポイント利用したい」 is intent, not a current redemption, and would cause a
-  // wrong discount at checkout. (mtalk-reservation-note-safety: don't promote intent.)
-  const pointLabel = reservationPointLabel(parsed,
-    [parsed?.notes, parsed?.note, item.plan_label].map((v) => typeof v === "string" ? v : "").join("\n"))
   // Only the scoped monthly read may supplement editable labels. Never expand generic notes or mail bodies.
   const original: string[] = []
   const foodDisplay: Record<string, string> = {}
@@ -7163,7 +7140,6 @@ function slimChatScheduleReservation(
     ...(original.length ? { request_note_display_label: original.join("\n\n") } : {}),
     ...foodDisplay,
     dislikes_label: dislikesLabel,
-    point_label: pointLabel,
     route_label: item.route_label || "",
     store_name: item.store_name || "",
     visit_count: Number(item.visit_count) || 0,
