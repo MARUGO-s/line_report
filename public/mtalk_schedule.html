@@ -161,6 +161,8 @@
     .card .plan { font-size: 13px; font-weight: 700; color: var(--text); margin-top: 4px; }
     .card .flag { font-size: 12.5px; font-weight: 800; margin-top: 6px; line-height: 1.45; color: var(--allergy-text); }
     .card .flag.allergy, .card .flag.birthday { color: var(--allergy-text); }
+    .card .reservation-memo { margin-top: 6px; font-size: 13px; min-width: 0; color: var(--text); }
+    .reservation-memo-text, .dietary-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
     .detail {
       position: fixed; inset: 0; background: var(--overlay); z-index: 20;
       display: flex; align-items: flex-end; justify-content: center;
@@ -258,6 +260,7 @@
     </div>
     <p class="login hidden" id="loginNote">M-talk にログインしてから開いてください。</p>
     <p class="error hidden" id="errorNote"></p>
+    <button type="button" class="theme-btn hidden" id="retrySchedule">予約・予定を再読み込み</button>
     <p class="note hidden" id="reservationNote"></p>
     <div class="cal">
       <div class="cal-weekdays">
@@ -293,6 +296,7 @@
     let payload = null;
     let selectedDay = '';
     let editing = null;
+    let calendarScope = null;
 
     $('backLink').href = './chat.html' + (Number.isSafeInteger(groupId) && groupId > 0 ? ('?group=' + encodeURIComponent(String(groupId))) : '');
 
@@ -372,6 +376,8 @@
     function notableBirthday(row) {
       const anniversary = String(row?.anniversary_label || '').trim();
       if (anniversary) return anniversary;
+      // For CAVACAVA, imported/unknown prose is not evidence of a celebration.
+      if (payload?.store_key === 'bistrocavacava') return '';
       const candidates = [row?.request_note_label, row?.plan_label, row?.dislikes_label];
       for (const candidate of candidates) {
         const text = String(candidate || '').trim();
@@ -379,6 +385,44 @@
       }
       return '';
     }
+    function displayText(value) { return typeof value === 'string' && value.trim() ? value : ''; }
+    function mailSupplement(row) {
+      return payload?.store_key === 'bistrocavacava' && (row.source === 'tabelog' || row.source === 'ikyu')
+        ? displayText(row.request_note_display_label) : '';
+    }
+    function dietaryDisplay(row) {
+      // Only replace clipped fields while their full original is displayed under 要望.
+      const supplement = mailSupplement(row);
+      const allergy = supplement && displayText(row.allergy_display_label);
+      const dislikes = supplement && displayText(row.dislikes_display_label);
+      return {
+        allergy: allergy || notableAllergy(row.allergy_label),
+        dislikes: dislikes || String(row.dislikes_label || '').trim(),
+        allergyOverride: !!allergy, dislikesOverride: !!dislikes,
+      };
+    }
+    function requestDisplay(row) {
+      const saved = displayText(row.request_note_label);
+      if (payload?.store_key !== 'bistrocavacava') return saved.trim();
+      const mail = row.source === 'tabelog' || row.source === 'ikyu';
+      const detail = row.toreta_detail;
+      const bound = row.toreta_readonly === true && Number.isSafeInteger(detail?.toreta_id) && detail.toreta_id > 0 &&
+        (row.source === 'toreta' ? row.id === detail.toreta_id : mail || row.source === 'manual');
+      const raw = bound ? displayText(detail.remarks_text) : '';
+      const supplement = mailSupplement(row);
+      const legacy = supplement && row.request_note_display_use_legacy === false ? '' : saved;
+      const parts = [legacy];
+      if (supplement && supplement !== legacy) parts.push(supplement);
+      // The newer producer can append the same original inside the read-only legacy value.
+      const hasRaw = [legacy, supplement].some(value => value === raw ||
+        ['トレタ備考（原文・要確認）', 'トレタ備考（前回／明細未確認）'].some(label => {
+          const block = label + '\n' + raw;
+          return value === block || value.endsWith('\n\n' + block);
+        }));
+      if (raw && !hasRaw) parts.push('トレタ備考（要確認）\n' + raw);
+      return parts.filter(Boolean).join('\n');
+    }
+    function memoHtml(value) { return escapeHtml(value).replaceAll('\r', '&#13;'); }
     function birthdayFlagText(text) {
       const value = String(text || '').trim();
       if (!value) return '';
@@ -405,11 +449,18 @@
       const key = selectedDay || dayKey(new Date().toISOString());
       return (key || currentMonth() + '-01') + 'T' + String(hour || '18').padStart(2, '0') + ':00';
     }
-    async function authHeaders() {
-      const { data: sessionData } = await sb.auth.getSession();
-      const token = sessionData?.session?.access_token;
-      if (!token) throw new Error('ログインしてください。');
-      return { Authorization: 'Bearer ' + token, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
+    function sessionIdentity(session) {
+      const token = session?.access_token;
+      if (!token) return null;
+      let identity = 'token:' + token;
+      try {
+        const claims = JSON.parse(atob(token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
+        if (typeof claims.session_id === 'string' && claims.session_id) identity = 'session:' + claims.session_id;
+      } catch { /* Without a session ID, only the identical token matches. */ }
+      return JSON.stringify([session.user?.id, identity]);
+    }
+    function scheduleHeaders(session) {
+      return { Authorization: 'Bearer ' + session.access_token, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
     }
     function scheduleApiUrl(path) {
       return CONFIG.adminApiUrl
@@ -434,18 +485,54 @@
       error.status = response.status;
       return error;
     }
-    async function apiSend(path, method, body) {
-      const response = await fetch(scheduleApiUrl(path), {
-        method,
-        headers: await authHeaders(),
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw apiErrorFromResponse(response, result);
-      return result;
+    const isDenial = status => status === 401 || status === 403;
+    function calendarPath(scope) {
+      return '/chat-schedule?group_id=' + encodeURIComponent(String(groupId)) + '&month=' + encodeURIComponent(scope.month);
     }
-    async function apiGet(path) {
-      return apiSend(path, 'GET');
+    async function confirmViewAfterWrite403(scope, headers) {
+      // A write 403 can mean manage-only denial or loss of the currently displayed grant.
+      // Recheck the existing GET once with the same bearer; never adopt its rows or retry a write.
+      try {
+        const signal = AbortSignal.timeout(8000);
+        const response = await fetch(scheduleApiUrl(calendarPath(scope)), { headers, cache: 'no-store', redirect: 'error', signal });
+        if (scope !== calendarScope) return false;
+        if (!response.ok) {
+          denyView(response.status);
+          return false;
+        }
+        const result = await response.json();
+        if (scope !== calendarScope) return false;
+        if (!signal.aborted && result?.group_id === groupId && result.month === scope.month &&
+            result.store_key === scope.store && result.reservation_available === scope.available &&
+            Array.isArray(result.reservations) && Array.isArray(result.events)) return true;
+      } catch { /* No proof of continued view authorization. */ }
+      if (scope === calendarScope) denyView(403);
+      return false;
+    }
+    async function apiSend(path, method, body, scope, view) {
+      const { data } = await sb.auth.getSession();
+      if (!scope || scope !== calendarScope || editing !== view) return null;
+      if (sessionIdentity(data?.session) !== scope.identity) { denyView(401); return null; }
+      const headers = scheduleHeaders(data.session);
+      const response = await fetch(scheduleApiUrl(path), {
+        method, headers, body: body ? JSON.stringify(body) : undefined,
+      });
+      if (scope !== calendarScope) return null;
+      if (response.status === 401 || (method === 'GET' && response.status === 403)) {
+        denyView(response.status);
+        return null;
+      }
+      if (response.status === 403) {
+        if (await confirmViewAfterWrite403(scope, headers) && scope === calendarScope && editing === view) {
+          throw new Error('この操作を行う権限がありません。管理者に権限の付与を依頼してください。');
+        }
+        return null;
+      }
+      const result = await response.json().catch(() => ({}));
+      // Closing a modal retires its rendering callbacks, not an acknowledged write.
+      if (scope !== calendarScope || (editing !== view && (method === 'GET' || !response.ok))) return null;
+      if (!response.ok) throw apiErrorFromResponse(response, result);
+      return result ?? {};
     }
     function updateAddButton() {
       const btn = $('addBtn');
@@ -458,11 +545,12 @@
     }
     function reservationFlagsHtml(row) {
       const flags = [];
-      const allergy = notableAllergy(row.allergy_label);
-      const dislikes = String(row.dislikes_label || '').trim();
+      const { allergy, dislikes, allergyOverride, dislikesOverride } = dietaryDisplay(row);
       const birthday = notableBirthday(row);
-      if (allergy) flags.push('<div class="flag allergy">⚠ アレルギー: ' + escapeHtml(allergy) + '</div>');
-      if (dislikes && dislikes !== allergy) flags.push('<div class="flag allergy">苦手: ' + escapeHtml(dislikes) + '</div>');
+      const foodFlag = (label, value, override) => '<div class="flag allergy' + (override ? ' dietary-text' : '') + '">' +
+        label + (override ? memoHtml(value) : escapeHtml(value)) + '</div>';
+      if (allergy) flags.push(foodFlag('⚠ アレルギー: ', allergy, allergyOverride));
+      if (dislikes && (dislikes !== allergy || allergyOverride || dislikesOverride)) flags.push(foodFlag('苦手: ', dislikes, dislikesOverride));
       if (birthday) flags.push('<div class="flag birthday">' + escapeHtml(birthdayFlagText(birthday)) + '</div>');
       return flags.join('');
     }
@@ -475,51 +563,78 @@
       };
       btn.classList.toggle('active', (btn.getAttribute('data-tab') || 'reservations') === tab);
     });
-    $('addBtn').onclick = () => openEditForm(tab === 'events' ? 'event' : 'reservation', null);
+    $('addBtn').onclick = () => { if (payload) openEditForm(tab === 'events' ? 'event' : 'reservation', null); };
+    $('retrySchedule').onclick = () => load();
     $('prevMonth').onclick = () => { month = shiftMonth(month, -1); selectedDay = ''; load(); };
     $('nextMonth').onclick = () => { month = shiftMonth(month, 1); selectedDay = ''; load(); };
 
-    async function load() {
-      $('monthLabel').textContent = month.replace('-', '年') + '月';
-      $('errorNote').classList.add('hidden');
-      $('list').innerHTML = '<p class="empty">読み込み中…</p>';
-      if (!Number.isSafeInteger(groupId) || groupId <= 0) {
-        $('errorNote').textContent = 'ルームが指定されていません。M-talkから開き直してください。';
-        $('errorNote').classList.remove('hidden');
-        $('calGrid').innerHTML = '';
-        $('list').innerHTML = '';
-        updateAddButton();
-        return;
+    function clearCalendarView() {
+      payload = null;
+      closeDetail();
+      for (const id of ['calGrid', 'list', 'detailSheet', 'roomSub', 'reservationNote', 'errorNote']) $(id).replaceChildren();
+      for (const id of ['reservationNote', 'errorNote', 'loginNote', 'retrySchedule']) $(id).classList.add('hidden');
+      updateAddButton();
+    }
+    function denyView(status, message) {
+      calendarScope = null;
+      clearCalendarView();
+      $('errorNote').textContent = message || apiErrorFromResponse({ status }).message;
+      $('errorNote').classList.remove('hidden');
+      $('loginNote').classList.toggle('hidden', status !== 401);
+      $('retrySchedule').classList.remove('hidden');
+    }
+    async function load(backgroundScope) {
+      if (backgroundScope && backgroundScope !== calendarScope) return;
+      // The room is fixed for this document. An ordinary reload replaces the read,
+      // not the grant of other pending writes. A month change always starts a new grant.
+      const retainedScope = calendarScope?.month === month && calendarScope.identity ? calendarScope : null;
+      const scope = retainedScope || (calendarScope = { month });
+      const read = scope.listRead = {};
+      // Keep the foreground loading screen, but never reset a replacement draft.
+      if (!retainedScope || (!backgroundScope && !editing)) {
+        clearCalendarView();
+        $('monthLabel').textContent = month.replace('-', '年') + '月';
+        $('list').innerHTML = '<p class="empty">読み込み中…</p>';
       }
-      const { data: sessionData } = await sb.auth.getSession();
-      const token = sessionData?.session?.access_token;
-      if (!token) {
-        $('loginNote').classList.remove('hidden');
-        $('calGrid').innerHTML = '';
-        $('list').innerHTML = '';
-        updateAddButton();
+      if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+        denyView(400, 'ルームが指定されていません。M-talkから開き直してください。');
         return;
       }
       try {
-        const url = CONFIG.adminApiUrl
-          ? CONFIG.adminApiUrl('/chat-schedule?group_id=' + encodeURIComponent(String(groupId)) + '&month=' + encodeURIComponent(month))
-          : (SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/admin-api/chat-schedule?group_id=' + encodeURIComponent(String(groupId)) + '&month=' + encodeURIComponent(month));
-        const response = await fetch(url, {
-          headers: { Authorization: 'Bearer ' + token, apikey: SUPABASE_ANON_KEY }
+        const { data } = await sb.auth.getSession();
+        if (scope !== calendarScope) return;
+        const session = data?.session;
+        const identity = sessionIdentity(session);
+        if (!identity || (scope.observedIdentity && identity !== scope.observedIdentity) ||
+            (retainedScope && identity !== scope.identity)) return denyView(401);
+        scope.identity = identity;
+        const response = await fetch(scheduleApiUrl(calendarPath(scope)), {
+          headers: scheduleHeaders(session), ...(retainedScope ? { cache: 'no-store', redirect: 'error' } : {}),
         });
+        if (scope !== calendarScope) return;
+        if (isDenial(response.status)) return denyView(response.status);
         const result = await response.json().catch(() => ({}));
+        if (scope !== calendarScope || scope.listRead !== read) return;
         if (!response.ok) throw apiErrorFromResponse(response, result);
+        if (retainedScope) {
+          if (result?.group_id !== groupId || result.month !== scope.month ||
+              !Array.isArray(result.reservations) || !Array.isArray(result.events)) throw new Error('一覧の更新を確認できませんでした。');
+          if (result.store_key !== scope.store || result.reservation_available !== scope.available) return denyView(403);
+          $('errorNote').classList.add('hidden');
+          $('retrySchedule').classList.add('hidden');
+        }
         payload = result;
+        scope.store = result.store_key;
+        scope.available = result.reservation_available;
         const storeName = STORE_NAMES[result.store_key] || result.store_key || '';
         $('roomSub').textContent = [result.room_name, storeName].filter(Boolean).join(' / ');
         renderAll();
       } catch (error) {
-        payload = null;
-        $('errorNote').textContent = error.message || '読み込みに失敗しました。';
+        if (scope !== calendarScope || scope.listRead !== read) return;
+        if (!retainedScope) return denyView(error.status, error.message || '読み込みに失敗しました。');
+        $('errorNote').textContent = '一覧を更新できませんでした。予約・予定を再読み込みしてください。';
         $('errorNote').classList.remove('hidden');
-        $('calGrid').innerHTML = '';
-        $('list').innerHTML = '';
-        updateAddButton();
+        $('retrySchedule').classList.remove('hidden');
       }
     }
 
@@ -609,6 +724,8 @@
     }
 
     function renderList() {
+      const scope = calendarScope;
+      const snapshot = payload;
       const note = $('reservationNote');
       if (tab === 'reservations' && payload?.reservation_note) {
         note.textContent = payload.reservation_note;
@@ -668,6 +785,7 @@
         }
         rows.forEach((row, index) => {
           const timing = row.kind === 'reservation' ? reservationTiming(row.raw) : null;
+          const memo = row.kind === 'reservation' && payload?.store_key === 'bistrocavacava' ? requestDisplay(row.raw) : '';
           html.push(
             '<button type="button" class="card' + (row.kind === 'reservation' ? ' card-resv' : ' card-evt') + '" data-kind="' + row.kind + '" data-key="' + escapeHtml(key) + '" data-index="' + index + '">' +
             '<div class="time">' + escapeHtml(row.time || '時間未設定') + '</div>' +
@@ -676,6 +794,7 @@
             (timing ? '<div class="meta">' + escapeHtml(timing.label + ': ' + timing.value) + '</div>' : '') +
             (row.plan ? '<div class="plan">' + escapeHtml(row.plan) + '</div>' : '') +
             (row.kind === 'reservation' ? reservationFlagsHtml(row.raw) : '') +
+            (memo ? '<div class="reservation-memo">要望<div class="reservation-memo-text">' + memoHtml(memo) + '</div></div>' : '') +
             '</button>'
           );
         });
@@ -684,6 +803,7 @@
       $('list').innerHTML = html.join('');
       $('list').querySelectorAll('.card').forEach((btn) => {
         btn.onclick = () => {
+          if (!payload || scope !== calendarScope || payload !== snapshot) return;
           const kind = btn.getAttribute('data-kind');
           const key = btn.getAttribute('data-key');
           const index = Number(btn.getAttribute('data-index'));
@@ -696,7 +816,8 @@
     }
 
     function openDetail(kind, raw) {
-      editing = { kind, raw, mode: 'view' };
+      const view = editing = { kind, raw, mode: 'view' };
+      const scope = calendarScope;
       const rows = kind === 'event'
         ? [
             { label: '日時', value: (timeLabel(raw.starts_at) || '') + (raw.ends_at ? ' – ' + timeLabel(raw.ends_at) : ''), cls: '' },
@@ -709,7 +830,9 @@
       $('detailSheet').innerHTML =
         '<h3>' + escapeHtml(kind === 'event' ? (raw.title || '予定') : (raw.customer_name || '予約')) + '</h3>' +
         rows.filter((row) => String(row.value || '').trim()).map((row) =>
-          '<div class="row' + (row.cls ? ' ' + row.cls : '') + '"><span>' + escapeHtml(row.label) + '</span><div>' + escapeHtml(row.value) + '</div></div>'
+          '<div class="row' + (row.cls ? ' ' + row.cls : '') + '"><span>' + escapeHtml(row.label) + '</span>' +
+          (row.memo ? '<div class="reservation-memo-text">' + memoHtml(row.value) :
+            row.dietary ? '<div class="dietary-text">' + memoHtml(row.value) : '<div>' + escapeHtml(row.value)) + '</div></div>'
         ).join('') +
         (kind === 'reservation' && raw.toreta_detail ? renderToretaDetail(raw.toreta_detail) : '') +
         (kind === 'reservation' ? '<div id="reservationHistory"></div>' : '') +
@@ -719,11 +842,11 @@
         '</div>') +
         '<button class="close" type="button" onclick="closeDetail()">閉じる</button>';
       $('detail').classList.remove('hidden');
-      if ($('detailEditBtn')) $('detailEditBtn').onclick = () => openEditForm(kind, raw);
-      if ($('detailCancelBtn')) $('detailCancelBtn').onclick = () => cancelCurrentItem(kind, raw);
+      if ($('detailEditBtn')) $('detailEditBtn').onclick = () => { if (editing === view) openEditForm(kind, raw); };
+      if ($('detailCancelBtn')) $('detailCancelBtn').onclick = () => cancelCurrentItem(kind, raw, view);
       if (kind === 'reservation' && (raw.source !== 'toreta' || payload?.store_key === 'bistrocavacava')) {
         renderReservationHistory({ loading: true });
-        loadReservationHistory(raw);
+        loadReservationHistory(view, scope);
       }
     }
     // Use the original data source, not the booking channel or reconciliation status.
@@ -737,11 +860,11 @@
       }
     }
     function reservationDetailRows(raw) {
-      const allergy = notableAllergy(raw.allergy_label);
+      const { allergy, dislikes, allergyOverride, dislikesOverride } = dietaryDisplay(raw);
       const birthday = notableBirthday(raw);
       const plan = String(raw.plan_label || '').trim();
-      const requestNote = String(raw.request_note_label || '').trim();
-      const dislikes = String(raw.dislikes_label || '').trim();
+      const cavacava = payload?.store_key === 'bistrocavacava';
+      const requestNote = requestDisplay(raw);
       const timing = reservationTiming(raw);
       const rows = [
         { label: '来店', value: raw.visit_time_label || timeLabel(raw.visit_at), cls: '' },
@@ -752,15 +875,15 @@
         ...(payload?.store_key === 'bistrocavacava'
           ? [{ label: '取込元', value: reservationImportSource(raw), cls: '' }] : []),
         { label: 'コース', value: plan, cls: '' },
-        { label: 'アレルギー', value: allergy || (raw.toreta_detail ? 'トレタ備考・予約詳細で確認（未判定）' : raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '' },
+        { label: 'アレルギー', value: allergy || (raw.toreta_detail ? 'トレタ備考・予約詳細で確認（未判定）' : raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '', dietary: allergyOverride },
         { label: '同期状態', value: raw.sync_status || '', cls: '' },
       ];
       if (birthday && birthday !== plan) {
         rows.push({ label: isBirthdayText(birthday) && !BIRTHDAY_RE.test(birthday) ? '記念日' : 'お誕生日', value: birthday, cls: 'note' });
       }
-      if (dislikes) rows.push({ label: '苦手', value: dislikes, cls: 'note' });
-      if (requestNote && requestNote !== birthday) {
-        rows.push({ label: '要望', value: requestNote, cls: 'note' });
+      if (dislikes) rows.push({ label: '苦手', value: dislikes, cls: 'note', dietary: dislikesOverride });
+      if (requestNote && (cavacava || requestNote !== birthday)) {
+        rows.push({ label: '要望', value: requestNote, cls: cavacava ? '' : 'note', memo: cavacava });
       }
       rows.push(
         { label: 'TEL', value: raw.customer_phone || '', cls: '' },
@@ -866,10 +989,11 @@
       }).join('');
       panel.innerHTML = '<section class="reservation-history"><h4>予約回数・履歴</h4>' + summaryHtml + '<div class="history-section-title">過去の予約</div>' + items + '</section>';
     }
-    async function loadReservationHistory(raw) {
+    async function loadReservationHistory(view, scope) {
+      const { raw } = view;
       try {
-        const result = await apiGet(reservationHistoryPath(raw));
-        if (editing?.raw !== raw || editing?.mode !== 'view') return;
+        const result = await apiSend(reservationHistoryPath(raw), 'GET', null, scope, view);
+        if (!result || editing !== view || scope !== calendarScope) return;
         if (result.history_source === 'toreta' || result.history_source === 'toreta_unconfirmed') {
           renderToretaCustomerHistory(result);
           return;
@@ -889,7 +1013,7 @@
           $('reservationHistory').prepend(note);
         }
       } catch (error) {
-        if (editing?.raw !== raw || editing?.mode !== 'view') return;
+        if (editing !== view || scope !== calendarScope) return;
         renderReservationHistory({ error: error.message || '過去の予約履歴を読み込めませんでした。' });
       }
     }
@@ -905,7 +1029,7 @@
         $('errorNote').classList.remove('hidden');
         return;
       }
-      editing = { kind, raw: raw || null, mode: raw ? 'edit' : 'create' };
+      const view = editing = { kind, raw: raw || null, mode: raw ? 'edit' : 'create' };
       const isEvent = kind === 'event';
       const title = raw
         ? (isEvent ? '予定を編集' : '予約を編集')
@@ -940,17 +1064,18 @@
         '</div>' +
         '<button class="close" type="button" onclick="closeDetail()">閉じる</button>';
       $('detail').classList.remove('hidden');
-      $('editSaveBtn').onclick = () => saveEditForm();
-      if (raw && $('editCancelBtn')) $('editCancelBtn').onclick = () => cancelCurrentItem(kind, raw);
+      $('editSaveBtn').onclick = () => saveEditForm(view);
+      if (raw && $('editCancelBtn')) $('editCancelBtn').onclick = () => cancelCurrentItem(kind, raw, view);
     }
-    async function saveEditForm() {
-      if (!editing) return;
+    async function saveEditForm(view) {
+      const scope = calendarScope;
+      if (!payload || editing !== view) return;
       const err = $('editError');
       const saveBtn = $('editSaveBtn');
       err.textContent = '';
       saveBtn.disabled = true;
       try {
-        if (editing.kind === 'event') {
+        if (view.kind === 'event') {
           const starts = localInputToIso($('ef_starts').value);
           if (!starts) throw new Error('開始日時を入力してください。');
           const title = String($('ef_title').value || '').trim();
@@ -963,12 +1088,13 @@
             starts_at: starts,
             ends_at: endsRaw ? localInputToIso(endsRaw) : '',
           };
-          if (editing.raw && editing.raw.id) {
-            body.id = editing.raw.id;
-            await apiSend('/chat-schedule/event', 'PATCH', body);
+          if (view.raw && view.raw.id) {
+            body.id = view.raw.id;
+            if (!await apiSend('/chat-schedule/event', 'PATCH', body, scope, view) || scope !== calendarScope) return;
           } else {
-            await apiSend('/chat-schedule/event', 'POST', body);
+            if (!await apiSend('/chat-schedule/event', 'POST', body, scope, view) || scope !== calendarScope) return;
           }
+          if (editing !== view) return await load(scope);
           const nextMonth = isoToMonth(starts);
           if (nextMonth) month = nextMonth;
           tab = 'events';
@@ -991,13 +1117,14 @@
             request_note_label: String($('ef_request').value || '').trim(),
             dislikes_label: String($('ef_dislikes').value || '').trim(),
           };
-          if (editing.raw && editing.raw.id) {
-            body.source = editing.raw.source;
-            body.id = editing.raw.id;
-            await apiSend('/chat-schedule/reservation', 'PATCH', body);
+          if (view.raw && view.raw.id) {
+            body.source = view.raw.source;
+            body.id = view.raw.id;
+            if (!await apiSend('/chat-schedule/reservation', 'PATCH', body, scope, view) || scope !== calendarScope) return;
           } else {
-            await apiSend('/chat-schedule/reservation', 'POST', body);
+            if (!await apiSend('/chat-schedule/reservation', 'POST', body, scope, view) || scope !== calendarScope) return;
           }
+          if (editing !== view) return await load(scope);
           const nextMonth = isoToMonth(visitAt);
           if (nextMonth) month = nextMonth;
           tab = 'reservations';
@@ -1010,32 +1137,27 @@
           requestAnimationFrame(() => scrollToSelectedDay());
         });
       } catch (error) {
-        err.textContent = error.message || '保存に失敗しました。';
+        if (editing === view) err.textContent = error.message || '保存に失敗しました。';
       } finally {
         saveBtn.disabled = false;
       }
     }
-    async function cancelCurrentItem(kind, raw) {
-      if (!raw || !raw.id) return;
+    async function cancelCurrentItem(kind, raw, view) {
+      const scope = calendarScope;
+      if (!payload || editing !== view || !raw?.id) return;
       const isEvent = kind === 'event';
       const ok = confirm(isEvent
         ? 'この予定を削除します。よろしいですか？'
         : 'この予約をキャンセルします。一覧からは消えますが、記録は残ります。よろしいですか？');
       if (!ok) return;
       try {
-        if (isEvent) {
-          await apiSend('/chat-schedule/event', 'PATCH', { group_id: groupId, id: raw.id, cancel: true });
-        } else {
-          await apiSend('/chat-schedule/reservation', 'PATCH', {
-            group_id: groupId,
-            source: raw.source,
-            id: raw.id,
-            cancel: true,
-          });
-        }
+        const body = { group_id: groupId, ...(!isEvent ? { source: raw.source } : {}), id: raw.id, cancel: true };
+        if (!await apiSend('/chat-schedule/' + (isEvent ? 'event' : 'reservation'), 'PATCH', body, scope, view) || scope !== calendarScope) return;
+        if (editing !== view) return await load(scope);
         closeDetail();
         await load();
       } catch (error) {
+        if (editing !== view) return;
         const err = $('editError');
         if (err) err.textContent = error.message || '処理に失敗しました。';
         else alert(error.message || '処理に失敗しました。');
@@ -1046,6 +1168,17 @@
       editing = null;
     }
     window.closeDetail = closeDetail;
+    sb.auth.onAuthStateChange?.((event, session) => {
+      if (event === 'INITIAL_SESSION') return;
+      const identity = sessionIdentity(session);
+      if (event === 'SIGNED_OUT' || !identity) return denyView(401);
+      if (!calendarScope) return;
+      if (calendarScope.identity && calendarScope.identity !== identity) {
+        denyView(403, 'セッションが変わりました。予約・予定を再読み込みしてください。');
+      } else {
+        calendarScope.observedIdentity = identity;
+      }
+    });
     load();
   </script>
 </body>
