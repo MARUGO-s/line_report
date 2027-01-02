@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { planTargets, parseMigrationList, bundleHash } from '../scripts/safe-edge-deploy.mjs';
 import {
   classifyWorkflowRun,
   requiresEdgeDeployGate,
@@ -262,42 +263,42 @@ test('Edge Functions workflow deploys from a single job on main push', async () 
   const jobHeader = workflow.slice(workflow.indexOf('jobs:'), workflow.indexOf('steps:'));
   assert.doesNotMatch(jobHeader, /SUPABASE_ACCESS_TOKEN|SUPABASE_DB_PASSWORD/);
   assert.match(workflow, /Link project and apply DB migrations[\s\S]*SUPABASE_DB_PASSWORD:\s*\$\{\{ secrets\.SUPABASE_DB_PASSWORD \}\}/);
-  assert.match(workflow, /Deploy all functions[\s\S]*SUPABASE_ACCESS_TOKEN:\s*\$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
+  assert.match(workflow, /Deploy verified changed functions[\s\S]*SUPABASE_ACCESS_TOKEN:\s*\$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
 });
 
-test('db push reconcile repairs remote-only migration history', async () => {
-  const scriptUrl = new URL('scripts/supabase-db-push-reconcile.sh', root);
-  const script = await readFile(
-    scriptUrl,
-    'utf8',
-  );
-  assert.match(script, /migration repair --status reverted/);
-  assert.match(script, /20260806185129/);
-  assert.match(script, /Remote migration versions not found/);
-  assert.match(script, /Retrying supabase db push/);
-
+test('deployment protects unrelated functions and refuses unreconciled live dependencies', () => {
+  const p='supabase/functions/';
+  const graph=new Map([
+    [p+'_shared/toreta.ts',new Set([p+'admin-api/index.ts',p+'reservation-today-cron/index.ts'])],
+    [p+'_shared/common.ts',new Set([p+'_shared/dependent.ts'])],
+    [p+'_shared/dependent.ts',new Set([p+'line-webhook/index.ts'])]
+  ]);
+  assert.deepEqual(planTargets([p+'_shared/toreta.ts',p+'admin-api/_live_shared/old.ts','supabase/migrations/20261230234252_cava.sql'],
+    ['admin-api','line-webhook','reservation-today-cron'],graph),
+    {targets:['admin-api','reservation-today-cron'],migrations:['20261230234252_cava.sql']});
+  assert.deepEqual(planTargets([p+'_shared/common.ts'],['admin-api','line-webhook'],graph).targets,['line-webhook']);
+  assert.throws(()=>planTargets([p+'_shared/common.ts'],['admin-api','line-webhook'],graph,[],{'_shared/common.ts':'admin-api/_live_shared/common.ts'}),/Reconcile protected/);
+  assert.throws(()=>planTargets([p+'other-app/index.ts'],['admin-api'],graph),/Unowned/);
+  assert.notEqual(bundleHash([['a',Buffer.from('A')]]),bundleHash([['a',Buffer.from('B')]]));
+  assert.notEqual(bundleHash([['a',Buffer.from('A')]]),bundleHash([['b',Buffer.from('A')]]));
+});
+test('db push never removes remote-only migration history and requires a verified plan', async () => {
+  const script = await readFile(new URL('scripts/supabase-db-push-reconcile.sh', root),'utf8');
+  const helper = await readFile(new URL('scripts/safe-edge-deploy.mjs', root),'utf8');
+  assert.doesNotMatch(script+helper, /migration repair --status reverted/);
+  assert.match(script,/verified edge deployment plan/);
+  assert.match(helper,/Remote migration history changed during preflight/);
+  assert.match(helper,/--dry-run/);
+  assert.match(helper,/Unsafe deployment blocked before changes/);
   const fixture = [
-    'Remote migration versions not found in local migrations directory.',
-    'supabase migration repair --status reverted 20260827231120 20260828010039',
-    '',
+    '   Local          | Remote         | Time (UTC)',
+    '   20261229000000 | 20261229000000 | 2026-12-29 00:00:00',
+    '                  | 20261229140000 | 2026-12-29 14:00:00',
+    '   20261230234252 |                | 2026-12-30 23:42:52',
   ].join('\n');
-  const fixtureDir = await mkdtemp(join(tmpdir(), 'line-report-migration-log-'));
-  const fixturePath = join(fixtureDir, 'supabase-cli.log');
-  try {
-    await writeFile(fixturePath, fixture, 'utf8');
-    const parsed = spawnSync(
-      'bash',
-      [fileURLToPath(scriptUrl), '--extract-orphan-versions', fixturePath],
-      { encoding: 'utf8' },
-    );
-    assert.equal(parsed.status, 0, parsed.stderr);
-    assert.deepEqual(parsed.stdout.trim().split('\n'), [
-      '20260827231120',
-      '20260828010039',
-    ]);
-  } finally {
-    await rm(fixtureDir, { recursive: true, force: true });
-  }
+  assert.deepEqual([...parseMigrationList(fixture,['20261229000000','20261230234252'])],['20261229000000','20261229140000']);
+  assert.throws(()=>parseMigrationList(fixture,['20261229000000']),/complete migration history/);
+  assert.throws(()=>parseMigrationList('unexpected output',[]),/complete migration history/);
 });
 
 test('top-level markdown links from docs still resolve after moving the frontend', async () => {

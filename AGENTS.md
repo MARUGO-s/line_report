@@ -35,6 +35,7 @@ These rules apply to every AI or automated coding agent working in this reposito
 - Preserve admin store/room scope and LINE signature verification.
 - Never add env files, service-role keys, LINE tokens, AI keys, Gmail credentials, customer data, message bodies, receipt images, or uploaded media to Git, Graphify, Obsidian, screenshots, or chat.
 - Schema changes require migration files. Run Supabase Advisors after relevant DB changes.
+- Before any Edge Function deployment, use the guarded deploy plan in `scripts/safe-edge-deploy.mjs` and compare the complete live bundle (including verify_jwt) with the reviewed source. Never redeploy an older shared module over a live-only version. The admin-api-specific dependency map is `knowledge/admin-api-live-source.json`; reconcile corresponding shared changes explicitly. Never remove remote-only migration history to force a deploy.
 
 ## Required closure
 

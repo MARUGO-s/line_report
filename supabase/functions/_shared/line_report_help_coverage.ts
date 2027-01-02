@@ -163,6 +163,7 @@ export function helpCodesForApiPath(path: string): string[] {
   if (value.startsWith('/calendar-events/search')) return ['OPS-02', 'RSV-01', 'DEV-02']
   if (value.startsWith('/reservations') || value.startsWith('/gmail')) return ['RSV-01', 'JAI-04', 'DEV-02']
   if (value.startsWith('/petty-cash')) return ['OPS-03', 'DEV-02']
+  if (value === '/journal/allowed-emails') return ['SYS-02', 'ADM-01', 'SEC-01', 'DEV-02']
   if (value.startsWith('/pos-journals/knowledge')) return ['KNW-01', 'KNW-02', 'DEV-02']
   if (value.startsWith('/pos-journals/product') || value.startsWith('/pos-journals/cohort')) return ['JAI-03', 'DEV-02']
   if (

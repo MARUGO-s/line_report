@@ -50,10 +50,10 @@ test("sales screens share the notice renderer and journal summary stays store-sc
   const api = read("supabase/functions/admin-api/index.ts");
   assert.ok(api.includes('"GET /pos-journals/sales-summary"'));
   assert.ok(api.includes('"/pos-journals/sales-summary",'));
-  assert.match(
-    api,
-    /fetchUnifiedSalesSummary\(supabase, normalizePosJournalStoreKey/,
-  );
+  const route = api.slice(api.indexOf('if (req.method === "GET" && path === "/pos-journals/sales-summary")'), api.indexOf('if (req.method === "GET" && path === "/pos-journals/day-detail")'));
+  assert.match(route, /const key = normalizePosJournalStoreKey\(url.searchParams.get\('store_key'\)\)/);
+  assert.match(route, /journalGoogleRole && storeScope === null[\s\S]*?journalSalesSource\(supabase, key\)[\s\S]*?if \(!source\) return json[\s\S]*?fetchUnifiedSalesSummary\(supabase, key, from, to, source\)/);
+  assert.match(route, /fetchUnifiedSalesSummary\(supabase, key, from, to\)/);
   assert.match(api, /!validSalesDate\(from\)/);
 });
 

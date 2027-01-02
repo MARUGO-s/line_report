@@ -335,6 +335,83 @@
     return sessionToken;
   }
 
+  // ====== Google 2段階ログイン（Journal 専用） ======
+  // 1段目で取得した Google IDトークン(メモリ保持)と 2段目の管理トークンを
+  // admin-api /auth/google-session に送り、既存の lrst_ セッション運用へ合流する。
+  var GOOGLE_ADMIN_TOKEN_KEY = 'journal_google_admin_token';
+  var GOOGLE_ADMIN_REMEMBER_KEY = 'journal_google_remember_login';
+
+  function saveRememberedAdminToken(token) {
+    try {
+      localStorage.setItem(GOOGLE_ADMIN_TOKEN_KEY, String(token || ''));
+      localStorage.setItem(GOOGLE_ADMIN_REMEMBER_KEY, '1');
+    } catch (_) {}
+  }
+  function readRememberedAdminToken() {
+    try { return localStorage.getItem(GOOGLE_ADMIN_TOKEN_KEY) || ''; } catch (_) { return ''; }
+  }
+  function isAdminTokenRemembered() {
+    try { return localStorage.getItem(GOOGLE_ADMIN_REMEMBER_KEY) === '1'; } catch (_) { return false; }
+  }
+  function clearRememberedAdminToken() {
+    try {
+      localStorage.removeItem(GOOGLE_ADMIN_TOKEN_KEY);
+      localStorage.removeItem(GOOGLE_ADMIN_REMEMBER_KEY);
+    } catch (_) {}
+  }
+
+  async function exchangeGoogleSession(googleIdToken, adminToken, options) {
+    options = options || {};
+    var idToken = String(googleIdToken || '').trim();
+    var adm = String(adminToken || '').trim();
+    if (!idToken) throw new Error('先に Google でログインしてください。');
+    if (!adm) throw new Error('管理トークンを入力してください。');
+    var sessionUrl = String(options.sessionUrl || '').trim();
+    if (!sessionUrl) throw new Error('sessionUrl is required.');
+    var adminSurface = String(options.adminSurface || '').trim() || 'line_report';
+    var response;
+    try {
+      response = await fetch(sessionUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'x-admin-surface': adminSurface,
+        },
+        body: JSON.stringify({
+          google_id_token: idToken,
+          admin_token: adm,
+          remember_login: !!options.rememberLogin,
+        }),
+      });
+    } catch (error) {
+      throw wrapNetworkFetchError(error, '管理API');
+    }
+    if (!response.ok) {
+      var text = await response.text().catch(function () { return ''; });
+      var msg = '';
+      try { msg = (JSON.parse(text) || {}).error || ''; } catch (_) {}
+      throw new Error(msg || ('ログインに失敗しました (' + response.status + '): ' + text.slice(0, 160)));
+    }
+    var body = await response.json().catch(function () { return {}; });
+    var sessionToken = String(body && body.session_token || '').trim();
+    if (!sessionToken) {
+      throw new Error('ログインに失敗しました。session_token がありません。');
+    }
+    return {
+      sessionToken: sessionToken,
+      email: String(body.email || ''),
+      role: String(body.role || ''),
+      expiresAt: String(body.expires_at || ''),
+    };
+  }
+
+  async function loginWithGoogleSession(googleIdToken, adminToken, options) {
+    var result = await exchangeGoogleSession(googleIdToken, adminToken, options || {});
+    // 既存 auth-session の保存へ合流（lrst_ セッションを scoped persist）。
+    setToken(result.sessionToken, { persistCurrentScope: true });
+    return result;
+  }
+
   async function consumeUrlAuthParams(options) {
     var consumedLoginTicket = await consumeUrlLoginTicketParam(options || {});
     if (consumedLoginTicket) return true;
@@ -388,6 +465,12 @@
     isSessionToken: isSessionToken,
     exchangeAdminTokenForSession: exchangeAdminTokenForSession,
     loginWithToken: loginWithToken,
+    exchangeGoogleSession: exchangeGoogleSession,
+    loginWithGoogleSession: loginWithGoogleSession,
+    saveRememberedAdminToken: saveRememberedAdminToken,
+    readRememberedAdminToken: readRememberedAdminToken,
+    isAdminTokenRemembered: isAdminTokenRemembered,
+    clearRememberedAdminToken: clearRememberedAdminToken,
     logout: logout,
     consumeLegacyTokenNotice: consumeLegacyTokenNotice,
     consumeUrlTokenParam: consumeUrlTokenParam,

@@ -1,3 +1,4 @@
+import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, parseDateEvidence, reconcileToreta, type NativeIdentity, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.44.0"
 import { resolveStorePartitionKeyForRoom } from "../_shared/receipt_report_aggregate.ts"
@@ -29,7 +30,10 @@ const MAX_FLEX_ITEMS = 40
 type ReservationSource = "tabelog" | "ikyu"
 
 type NormalizedReservation = {
-  source: ReservationSource | "manual"
+  source: ReservationSource | "manual" | "toreta"
+  customerPhone?: string
+  externalNo?: string
+  syncStatus?: string
   storeKey: string | null
   storeName: string | null
   visitAtIso: string
@@ -117,9 +121,54 @@ Deno.serve(async (req) => {
       continue
     }
 
-    const matched = reservations
+    let matched = reservations
       .filter((r) => r.storeKey && pilotStorePartitionKeysMatch(r.storeKey, storeKey))
       .sort((a, b) => a.visitAtIso.localeCompare(b.visitAtIso))
+    let syncNote: string | null = null
+    if (target.roomId === "mtalk-group-30" && storeKey === CAVACAVA_TORETA_STORE) {
+      const {data,error} = await supabase.from(CAVACAVA_TORETA_TABLE)
+        .select("visit_date,captured_at,rows").eq("visit_date",targetDate).maybeSingle()
+      const evidence=await supabase.rpc("cavacava_toreta_native_inputs",{p_start:range.startIso,p_end:range.endIso})
+      const dateResult=await supabase.rpc("cavacava_toreta_date_evidence",{p_start:range.startIso,p_end:range.endIso})
+      const dateEvidence=dateResult.error?null:parseDateEvidence(dateResult.data)
+      const cancelledCavacava:NativeIdentity[]=[]
+      const evidenceOk=!evidence.error&&Array.isArray(evidence.data)&&evidence.data.length<1000
+      if (evidenceOk) {
+        const freshNative:NormalizedReservation[]=[]
+        for (const row of evidence.data as Record<string,unknown>[]) {
+          const source=String(row.source??"")
+          if (source!=="tabelog"&&source!=="ikyu"&&source!=="manual") continue
+          const detail=parseDetail(String(row.reservation_detail??""))
+          if (source!=="manual"&&explicitCancellation(row.reservation_type,row.reservation_detail)) {
+            cancelledCavacava.push({visit_at:String(row.visit_at??""),customer_name:String(detail?.customerName??row.customer_name??""),
+              customer_phone:String(row.customer_phone??""),party_size:partySizeLabel(detail?.partySize),source,route:source,
+              external_no:externalReservationNo(row.reservation_detail)})
+          }
+          if (row.manual_hidden===true || explicitCancellation(row.reservation_type,row.reservation_detail)) continue
+          const normalized=source==="manual"?normalizeManualReservationRow(row):
+            (source==="tabelog"||source==="ikyu")?normalizeReservationRow(source,row):null
+          if (normalized) freshNative.push({...normalized,storeKey:CAVACAVA_TORETA_STORE})
+        }
+        matched=freshNative
+      }
+      const result = reconcileToreta(matched, n=>({
+        visit_at:n.visitAtIso,customer_name:n.customerName??"",customer_phone:n.customerPhone??"",
+        party_size:n.partySizeLabel,source:n.source,route:n.routeLabel,external_no:n.externalNo,
+      }),error?null:validateSnapshot(data,targetDate), new Date(), cancelledCavacava,dateEvidence,evidenceOk)
+      matched = result.items.map(entry=>{
+        if (entry.native) return {...entry.native,syncStatus:entry.label}
+        const t = entry.toreta!
+        return {source:"toreta",storeKey,storeName:"Bistro CAVACAVA",visitAtIso:t.visit_at,
+          timeLabel:reservationTimeLabel(null,t.visit_at),customerName:t.customer_name,
+          partySizeLabel:String(t.party_size)+"名",routeLabel:t.route,planLabel:t.plan||null,
+          allergyLabel:"トレタで確認",syncStatus:entry.label}
+      }).sort((a,b)=>a.visitAtIso.localeCompare(b.visitAtIso)) as NormalizedReservation[]
+      syncNote = !result.fresh ? "トレタ未確認（メール分または前回情報）。予約台帳を確認してください。"
+        : !evidenceOk ? "メール照合未確認（取得済み予約も表示）。予約台帳を確認してください。"
+        : dateEvidence===null ? "日付照合未確認（現在の取得分）。予約台帳を確認してください。"
+        : result.uncertain ? "反映待ち・日付相違・照合要確認を含む場合があります。件数は候補数です。"
+        : "トレタとM-talkの照合済（電話予約を含む）。"
+    }
 
     // 同時実行での二重送信を防ぐため、先に重複防止行を確保してから送信する。
     const { error: insertError } = await supabase
@@ -154,8 +203,8 @@ Deno.serve(async (req) => {
         groupId: chatGroupId,
         kind: "reservation_today",
         dedupeKey: targetDate,
-        text: buildTodayReservationChatText(storeDisplayName, today, matched),
-        cards: [buildTodayReservationChatCard(storeDisplayName, today, matched, calendarUrl)],
+        text: buildTodayReservationChatText(storeDisplayName, today, matched, syncNote),
+        cards: [buildTodayReservationChatCard(storeDisplayName, today, matched, calendarUrl, syncNote)],
         asUser,
       })
       if (!chatResult.ok) {
@@ -286,6 +335,8 @@ function normalizeReservationRow(
 
   return {
     source,
+    customerPhone: String(row.customer_phone ?? ""),
+    externalNo: externalReservationNo(rawDetail),
     storeKey: storeKey ? String(storeKey).trim() : null,
     storeName,
     visitAtIso,
@@ -317,6 +368,8 @@ function normalizeManualReservationRow(
 
   return {
     source: "manual",
+    customerPhone: String(row.customer_phone ?? ""),
+    externalNo: externalReservationNo(rawDetail),
     storeKey: storeKey ? String(storeKey).trim() : null,
     storeName,
     visitAtIso,
@@ -445,24 +498,26 @@ function buildTodayReservationChatCard(
   today: { year: number; month: number; day: number },
   reservations: NormalizedReservation[],
   calendarUrl?: string | null,
+  syncNote?: string | null,
 ): ChatCard {
   const dateLabel = jstDateLabel(today.year, today.month, today.day)
   const count = reservations.length
   const shown = reservations.slice(0, MAX_FLEX_ITEMS)
 
   const sections: ChatCard["sections"] = count === 0
-    ? [{ type: "note", text: "本日のご予約はありません。" }]
+    ? [{ type: "note", text: syncNote && syncNote.includes("未確認") ? "確認できた予約は0件です。" : "本日のご予約はありません。" }]
     : [{
       type: "list",
       items: shown.map((r) => ({
         time: r.timeLabel ?? "--:--",
         name: formatReservationCustomerName(r.customerName),
         size: r.partySizeLabel ?? null,
-        note: [r.routeLabel, r.planLabel].filter(Boolean).join(" ・ ") || null,
+        note: [r.routeLabel, r.planLabel, r.syncStatus].filter(Boolean).join(" ・ ") || null,
         warn: r.allergyLabel ? `⚠ アレルギー: ${r.allergyLabel}` : null,
       })),
     }]
 
+  if (syncNote) sections.push({type:"note",text:syncNote})
   if (count > MAX_FLEX_ITEMS) {
     sections.push({ type: "note", text: `ほか ${count - MAX_FLEX_ITEMS} 件` })
   }
@@ -471,7 +526,7 @@ function buildTodayReservationChatCard(
     header: {
       eyebrow: "本日のご予約",
       title: storeDisplayName ?? "本日のご予約",
-      subtitle: count > 0 ? `${dateLabel} ・ ${count}件` : dateLabel,
+      subtitle: count > 0 ? `${dateLabel} ・ ${count}${syncNote && !syncNote.includes("照合済") ? "候補" : "件"}` : dateLabel,
     },
     sections,
     action: calendarUrl ? { label: "予約カレンダーを開く", url: calendarUrl } : null,
@@ -483,25 +538,27 @@ function buildTodayReservationChatText(
   storeDisplayName: string | null,
   today: { year: number; month: number; day: number },
   reservations: NormalizedReservation[],
+  syncNote?: string | null,
 ): string {
   const dateLabel = jstDateLabel(today.year, today.month, today.day)
-  const header = [storeDisplayName, `本日のご予約 ${reservations.length}件`, dateLabel]
+  const header = [storeDisplayName, `本日のご予約 ${reservations.length}${syncNote && !syncNote.includes("照合済") ? "候補" : "件"}`, dateLabel]
     .filter(Boolean)
     .join(" / ")
-  if (reservations.length === 0) return `${header}\n本日のご予約はありません。`
+  if (reservations.length === 0) return [header, syncNote || "本日のご予約はありません。"].join("\n")
 
   const lines = reservations.slice(0, MAX_FLEX_ITEMS).map((r) => {
     const parts = [
       r.timeLabel ?? "--:--",
       formatReservationCustomerName(r.customerName),
       r.partySizeLabel,
+      r.syncStatus,
     ].filter(Boolean)
     return `・${parts.join(" ")}`
   })
   if (reservations.length > MAX_FLEX_ITEMS) {
     lines.push(`ほか ${reservations.length - MAX_FLEX_ITEMS} 件`)
   }
-  return [header, ...lines].join("\n")
+  return [header, ...lines, ...(syncNote ? [syncNote] : [])].join("\n")
 }
 
 // お客様名に敬称「様」を付与する。空・不明は「（お名前なし）」。既存の「様」は重複させない。
