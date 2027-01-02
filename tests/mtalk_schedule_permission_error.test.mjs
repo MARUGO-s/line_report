@@ -40,6 +40,7 @@ test("reservation timing DTO never presents an unverified OCR date or the visit 
     return api.slice(a, b)
   }
   const code = [
+    between("function reservationPointLabel(", "function slimChatScheduleReservation("),
     between("function slimChatScheduleReservation(", "async function listChatScheduleRoomIds("),
     between("function buildReservationCalendarItem(", "function normalizeReservationStoreScope("),
     between("function parseReservationCalendarDetail(", "function buildCalendarVisitTimeLabel("),

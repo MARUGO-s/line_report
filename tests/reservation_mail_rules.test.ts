@@ -139,6 +139,7 @@ function between(start: string, end: string) {
   return api.slice(a, b);
 }
 const slim = compileFunction(stripTypeScriptTypes([
+  between("function reservationPointLabel(", "function slimChatScheduleReservation("),
   between("function slimChatScheduleReservation(", "async function listChatScheduleRoomIds("),
   between("function parseReservationCalendarDetail(", "function buildCalendarVisitTimeLabel("),
   between("function isRecord(", "function toNonNegativeInteger("),
@@ -159,6 +160,31 @@ for (const source of ["ikyu", "tabelog"]) {
     }
   });
 }
+
+test("ikyu/tabelog point redemption surfaces a point_label; absence leaves it empty", () => {
+  // Dedicated importer field (Dots/cron emits `points`) — the reliable go-forward source.
+  const byField = slim({ source: "ikyu", id: 9,
+    reservation_detail: JSON.stringify({ requestNote: "窓際希望", points: 4000 }) });
+  assert.equal(byField.point_label, "4000ポイント利用");
+  assert.equal(byField.request_note_label, "窓際希望");
+  // Fallback recovers the number from a PROVIDER-originated note (real Tabelog V-point wording,
+  // full-width space, number-after-suffix), not from the customer 要望.
+  const byNote = slim({ source: "tabelog", id: 10,
+    reservation_detail: JSON.stringify({ notes: "利用Vポイント　：1,760ポイント", requestNote: "窓際希望" }) });
+  assert.equal(byNote.point_label, "1760ポイント利用");
+  assert.equal(byNote.request_note_label, "窓際希望");
+  // SAFETY: an aspirational/past point mention in the customer 要望 must NOT become a redemption
+  // (it would trigger a wrong discount at checkout). 要望 is preserved verbatim, point stays empty.
+  for (const req of ["次回は5000ポイント利用したいです", "以前2000ポイント利用しました"]) {
+    const intent = slim({ source: "ikyu", id: 12, reservation_detail: JSON.stringify({ requestNote: req }) });
+    assert.equal(intent.point_label, "", req);
+    assert.equal(intent.request_note_label, req, req);
+  }
+  // No redemption -> empty label (never fabricated).
+  const none = slim({ source: "ikyu", id: 11,
+    reservation_detail: JSON.stringify({ requestNote: "アレルギー：えび" }) });
+  assert.equal(none.point_label, "");
+});
 
 test("a clipped food field is carried whole under requests, not as a permissive display excerpt", () => {
   const allergy = "洗えば可。".repeat(25) + "\r\nただし熱湯消毒も必要。";

@@ -793,6 +793,7 @@
             (row.meta ? '<div class="meta">' + escapeHtml(row.meta) + '</div>' : '') +
             (timing ? '<div class="meta">' + escapeHtml(timing.label + ': ' + timing.value) + '</div>' : '') +
             (row.plan ? '<div class="plan">' + escapeHtml(row.plan) + '</div>' : '') +
+            (row.raw && row.raw.point_label ? '<div class="plan">ポイント: ' + escapeHtml(row.raw.point_label) + '</div>' : '') +
             (row.kind === 'reservation' ? reservationFlagsHtml(row.raw) : '') +
             (memo ? '<div class="reservation-memo">要望<div class="reservation-memo-text">' + memoHtml(memo) + '</div></div>' : '') +
             '</button>'
@@ -875,6 +876,7 @@
         ...(payload?.store_key === 'bistrocavacava'
           ? [{ label: '取込元', value: reservationImportSource(raw), cls: '' }] : []),
         { label: 'コース', value: plan, cls: '' },
+        { label: 'ポイント', value: String(raw.point_label || '').trim(), cls: '' },
         { label: 'アレルギー', value: allergy || (raw.toreta_detail ? 'トレタ備考・予約詳細で確認（未判定）' : raw.source === 'toreta' ? 'トレタで確認' : 'なし'), cls: allergy ? 'note' : '', dietary: allergyOverride },
         { label: '同期状態', value: raw.sync_status || '', cls: '' },
       ];
