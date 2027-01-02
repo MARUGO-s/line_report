@@ -465,8 +465,10 @@
 
     <!-- MAPE learning curve -->
     <section class="tab-panel" id="tabCurve" role="tabpanel" data-panel="curve" hidden>
+      <div id="learningDiagnostics" class="card" style="margin-bottom:24px"></div>
       <h2 class="tab-heading">参考再計算の誤差履歴（MAPE）</h2>
-      <p class="tab-lead">実際の事前予測の成績は「概要」で確認できます。この履歴にはモデル・評価期間の変更も含まれます。</p>
+      <p class="tab-lead">この履歴にはモデル・評価期間の変更も含まれます。実際の事前予測とは区別してください。</p>
+      <div id="referenceDrivers" class="card-note"></div>
       <div class="card">
       <div class="chart-wrap">
         <div class="chart-area" id="mapeChartArea">
@@ -577,7 +579,7 @@
         <div class="card-t"><span class="em">⚖️</span>モデル選択ログ（ループ①最新）</div>
       </div>
       <div id="modelSelWrap"><div style="color:var(--tx-3);font-size:13px">データなし</div></div>
-      <div class="card-note">毎朝 JST 05:00 に5方式の予測を記録。新方式への切替は、発行済み予測の客数・売上MAEを同じ対象日で比較して週1回判定します。</div>
+      <div class="card-note">毎朝 JST 05:00 に各方式の予測を記録。新方式への切替は、発行済み予測の客数・売上MAEを同じ対象日で比較して週1回判定します。</div>
     </div>
     </section>
 
@@ -699,19 +701,43 @@
 
   // ===== auth =====
   function getToken(){ try{ return AUTH ? AUTH.getToken() : ''; }catch(_){ return ''; } }
+  // 初期接続・更新・再接続は認証待ちも含めて同じ世代を共有する。
+  let readGeneration = 0;
+  function beginRead(mode){ return {mode, generation:++readGeneration, token:getToken()}; }
+  function isCurrentRead(read){ return read.generation===readGeneration && read.token===getToken(); }
   function setAuthBadge(ok){
     dom.authBadge.innerHTML = ok ? '<span class="dot"></span>接続済み' : '未接続';
     dom.authBadge.className = 'pill' + (ok ? ' live' : '');
     dom.authCard.hidden = !!ok;
-    if(!ok) dom.resultArea.hidden = true;
+    if(!ok){ ++readGeneration; dom.resultArea.hidden = true; }
   }
 
-  async function apiFetch(path){
+  class ReadAuthError extends Error {
+    constructor(){ super('認証が必要です。管理トークンを入力するか、LINEの最新リンクから開いてください。'); }
+  }
+  function failRead(read, error){
+    if(!isCurrentRead(read)) return;
+    if(read.mode!=='refresh' || error instanceof ReadAuthError) setAuthBadge(false);
+    if(read.mode==='refresh'){
+      dom.loadMsg.textContent = error?.message || '読み込みに失敗しました。';
+      dom.loadMsg.className = 'msg err';
+    } else if(read.mode==='login'){
+      dom.authMsg.textContent = '接続確認に失敗しました。';
+      dom.authMsg.className = 'msg err';
+    }
+  }
+
+  async function apiFetch(path, read = {generation:readGeneration, token:getToken()}){
     const url = PAGES.receiptAdminApiUrl(path);
     let res;
-    try{ res = await fetch(url, { headers:{ 'x-admin-token': getToken() } }); }
+    try{ res = await fetch(url, { headers:{ 'x-admin-token': read.token } }); }
     catch(_){ throw new Error('通信に失敗しました（ネットワーク/接続先）。'); }
-    if(res.status===401||res.status===403){ setAuthBadge(false); throw new Error('認証が必要です。管理トークンを入力するか、LINEの最新リンクから開いてください。'); }
+    if(res.status===401||res.status===403){
+      const error = new ReadAuthError();
+      // 他の枝が先に失敗していても、現在の世代の拒否は直ちに反映する。
+      failRead(read, error);
+      throw error;
+    }
     const body = await res.json().catch(()=>({}));
     if(!res.ok||body.error) throw new Error(body.error||('エラー（HTTP '+res.status+'）'));
     return body;
@@ -753,56 +779,26 @@
     return body;
   }
 
-  // tryConnect と loadData を統合: 認証確認と同時にデータも取得し、二重APIコールを防ぐ。
-  async function tryConnectAndLoad(){
-    try{
-      const [histBody, loopBody, ragBody, readinessBody, promptEvaluationBody] = await Promise.all([
-        apiFetch('/foodcourt/evolution-history?store_key=marugoS'),
-        apiFetch('/foodcourt/ai-loop-runs?limit=30&store_key=marugoS').catch(()=>({ runs: [] })),
-        apiFetch('/foodcourt/ai-rag?limit=100&store_key=marugoS').catch(()=>({ count:0, documents:[] })),
-        apiFetch('/foodcourt/evolution-readiness?store_key=marugoS').catch(()=>null),
-        apiFetch('/foodcourt/prompt-evaluation-sets?store_key=marugoS').catch(()=>null),
-      ]);
-      setAuthBadge(true);
-      historyRows = Array.isArray(histBody.rows) ? histBody.rows : [];
-      modelSelectionData = histBody.model_selection ?? null;
-      forecastAudit = histBody.forecast_audit ?? null;
-      loopRuns = Array.isArray(loopBody.runs) ? loopBody.runs : [];
-      ragDocuments = Array.isArray(ragBody.documents) ? ragBody.documents : [];
-      ragCount = Number(ragBody.count || ragDocuments.length || 0);
-      evolutionReadiness = readinessBody;
-      promptEvaluation = promptEvaluationBody;
-      if (histBody.passing_score != null) {
-        passingScore = Math.max(30, Math.min(95, Number(histBody.passing_score)));
-        syncPassingScoreUI();
-      }
-      return true;
-    }catch(_){ setAuthBadge(false); return false; }
-  }
-
   dom.tokenBtn.addEventListener('click', async()=>{
     const t = dom.tokenInput.value.trim();
     if(!t){ dom.authMsg.textContent='トークンを入力してください。'; dom.authMsg.className='msg err'; return; }
+    const read = beginRead('login');
+    dom.loadMsg.textContent='';
     dom.authMsg.textContent='接続中…'; dom.authMsg.className='msg';
     try {
-      await AUTH.loginWithToken(t, {
+      const session = await AUTH.loginWithToken(t, {
         sessionUrl: PAGES.adminApiUrl('/auth/session', PAGES.PROJECT_URL),
         adminSurface: PAGES.ADMIN_SURFACE || 'line_report'
       });
-      const ok = await tryConnectAndLoad();
-      if(ok){
-        dom.authMsg.textContent='';
-        dom.resultArea.hidden = false;
-        dom.loadMsg.textContent='';
-        render();
-      } else {
-        dom.authMsg.textContent='接続確認に失敗しました。';
-        dom.authMsg.className='msg err';
-      }
+      if(read.generation!==readGeneration) return;
+      read.token = typeof session==='string' ? session : getToken();
     } catch(err) {
+      if(!isCurrentRead(read)) return;
       dom.authMsg.textContent = err.message || 'ログインに失敗しました。';
       dom.authMsg.className = 'msg err';
+      return;
     }
+    return loadData(read);
   });
   dom.tokenInput.addEventListener('keydown', e=>{ if(e.key==='Enter') dom.tokenBtn.click(); });
 
@@ -840,19 +836,31 @@
   let auditWindow = 28;
   let auditKind = 'prospective';
 
-  async function loadData(){
-    dom.loadMsg.textContent = '読み込み中…'; dom.loadMsg.className='msg';
-    dom.resultArea.hidden = true;
+  async function loadData(read){
+    if(!isCurrentRead(read)) return;
+    if(!read.token) return failRead(read, new ReadAuthError());
+    if(read.mode==='refresh'){
+      dom.authMsg.textContent = '';
+      dom.loadMsg.textContent = '読み込み中…'; dom.loadMsg.className='msg';
+      dom.resultArea.hidden = true;
+    }
+    const optional = (path, fallback) => apiFetch(path, read).catch(error=>{
+      if(error instanceof ReadAuthError) throw error;
+      return fallback;
+    });
     try{
       const [histBody, loopBody, ragBody, readinessBody, promptEvaluationBody] = await Promise.all([
-        apiFetch('/foodcourt/evolution-history?store_key=marugoS'),
-        apiFetch('/foodcourt/ai-loop-runs?limit=30&store_key=marugoS').catch(()=>({ runs: [] })),
-        apiFetch('/foodcourt/ai-rag?limit=100&store_key=marugoS').catch(()=>({ count:0, documents:[] })),
-        apiFetch('/foodcourt/evolution-readiness?store_key=marugoS').catch(()=>null),
-        apiFetch('/foodcourt/prompt-evaluation-sets?store_key=marugoS').catch(()=>null),
+        apiFetch('/foodcourt/evolution-history?store_key=marugoS', read),
+        optional('/foodcourt/ai-loop-runs?limit=30&store_key=marugoS', {runs:[]}),
+        optional('/foodcourt/ai-rag?limit=100&store_key=marugoS', {count:0, documents:[]}),
+        optional('/foodcourt/evolution-readiness?store_key=marugoS', null),
+        optional('/foodcourt/prompt-evaluation-sets?store_key=marugoS', null),
       ]);
+      if(!isCurrentRead(read)) return;
+      setAuthBadge(true);
       historyRows = Array.isArray(histBody.rows) ? histBody.rows : [];
       modelSelectionData = histBody.model_selection ?? null;
+      forecastAudit = histBody.forecast_audit ?? null;
       loopRuns = Array.isArray(loopBody.runs) ? loopBody.runs : [];
       ragDocuments = Array.isArray(ragBody.documents) ? ragBody.documents : [];
       ragCount = Number(ragBody.count || ragDocuments.length || 0);
@@ -862,20 +870,21 @@
         passingScore = Math.max(30, Math.min(95, Number(histBody.passing_score)));
         syncPassingScoreUI();
       }
+      dom.authMsg.textContent = '';
       dom.loadMsg.textContent = '';
       dom.resultArea.hidden = false;
       render();
     }catch(e){
-      dom.loadMsg.textContent = (e&&e.message)||'読み込みに失敗しました。';
-      dom.loadMsg.className='msg err';
+      failRead(read, e);
     }
   }
 
-  dom.reloadBtn.addEventListener('click', loadData);
+  dom.reloadBtn.addEventListener('click', ()=>loadData(beginRead('refresh')));
 
   // ===== render =====
   function render(){
     renderKpi();
+    renderLearningDiagnostics();
     renderMapeChart();
 
     renderTable();
@@ -949,7 +958,8 @@
 
   const forecastModelNames = {
     'mult-factor-v4-safe': '乗算モデル（安全補正）', 'weekday-4-v1': '直近4回の同曜日',
-    'similar-days-v1': '天候・イベントの類似日', 'ridge-direct-v1': '正則化回帰', 'ensemble-v1': '組合せ予測'
+    'similar-days-v1': '天候・イベントの類似日', 'ridge-direct-v1': '正則化回帰', 'ensemble-v1': '組合せ予測',
+    'event-calibration-v1': '自己学習（イベント・曜日別補正）'
   };
   const auditPercent = value => value == null || !Number.isFinite(Number(value)) ? '—' : (Number(value)*100).toFixed(1)+'%';
   const auditNumber = (value, unit) => value == null || !Number.isFinite(Number(value)) ? '—' : nf.format(Math.round(Number(value)))+unit;
@@ -986,7 +996,7 @@
         ${card('売上の平均ズレ（MAE）',auditNumber(active?.sales?.mae,'円'),'少ないほど正確')}
         ${card('売上の偏り',auditPercent(active?.sales?.bias),'プラス＝過大予測、マイナス＝過小予測')}
       </div>
-      <div class="card"><div class="card-t">5方式の比較</div>
+      <div class="card"><div class="card-t">${models.length}方式の比較</div>
         <div style="overflow-x:auto;margin-top:12px"><table class="tbl" style="min-width:720px;width:100%"><thead><tr><th class="l">方式</th><th>日数</th><th>客数WAPE</th><th>売上WAPE</th><th>売上MAE</th><th>同曜日比の改善</th><th>売上区間的中率</th></tr></thead><tbody>
         ${models.map(m=>`<tr><td class="l">${escH(forecastModelNames[m.model]||m.model)}${m.model===audit.chosen_model?'（採用）':'（比較）'}</td><td>${escH(String(m.sales?.n||0))}</td><td>${auditPercent(m.guests?.wape)}</td><td>${auditPercent(m.sales?.wape)}</td><td>${auditNumber(m.sales?.mae,'円')}</td><td>${auditPercent(m.baseline_skill_sales)}</td><td>${auditPercent(m.sales?.coverage)} / ${m.sales?.interval_n||0}日</td></tr>`).join('')}
         </tbody></table></div>
@@ -998,7 +1008,7 @@
         ${(audit.upcoming||[]).map(p=>`<tr><td class="l">${escH(fmtDate(p.target_date))}</td><td>${auditNumber(p.guests,'人')}</td><td>${p.guests_low!=null&&p.guests_high!=null?auditNumber(p.guests_low,'')+'〜'+auditNumber(p.guests_high,'人'):'評価データ不足'}</td><td>${auditNumber(p.sales,'円')}</td><td>${p.input_snapshot?.featureMissing?'イベント・天候未確認':p.input_snapshot?.weatherKnown===false?'天候不明':'取得済み'}</td></tr>`).join('')}
         </tbody></table></div><p style="font-size:12px;color:var(--tx-3)">区間は同じ先行日数の過去誤差から算出。事前予測の実績が20日未満の間は、更新済み天候を使う再計算に基づく参考幅です。入力不明や急な休業・悪天候では広い幅でも外れる可能性があります。</p>
       </div>
-      <div class="card-note">新方式の採用は月曜日に判定します。朝の時間枠（JST 09:00より前、通常05:00）の1日前予測で共通21日以上、客数と売上の平均誤差がともに5%を超えて改善し、前後半でも改善する場合が対象です。採用後28日は再切替を待ちます。統計的有意差を保証する基準ではありません。<br>
+      <div class="card-note">新方式の採用は月曜日に判定します。朝の時間枠（JST 09:00より前、通常05:00）の1日前予測で採用方式と同じ対象日が21日以上、客数と売上の平均誤差がともに5%を超えて改善し、前後半でも改善する場合が対象です。採用後28日は再切替を待ちます。統計的有意差を保証する基準ではありません。<br>
       データ点検: 不正・未入力 ${Number(audit.data_quality?.excluded_invalid_days||0)}日除外 ／ 天候不明 ${Number(audit.data_quality?.unknown_weather_days||0)}日 ／ ゼロ実績 ${Number(audit.data_quality?.zero_actual_days||0)}日を保持。未入力を休業・ゼロとは判断しません。</div>`;
     const bind = (id,value,fn) => {const el=document.getElementById(id);el.value=String(value);el.addEventListener('change',()=>{fn(el.value);renderKpi();});};
     bind('forecastAuditKind',auditKind,v=>auditKind=v);
@@ -1007,7 +1017,58 @@
     dom.chartNote.textContent = '参考再計算の履歴です。モデル・評価方法の切替をまたいだ線は結びません。日ごとの対象変化も含むため、上下をそのまま学習効果とは判断できません。';
   }
 
-  // ===== MAPE line chart (inline SVG) =====
+  // Issued results and retrospective evidence are intentionally separate.
+  function renderLearningDiagnostics(){
+    const el = $('learningDiagnostics');
+    const drivers = forecastAudit?.evaluation?.reference_drivers || [];
+    $('referenceDrivers').textContent = drivers.length ? '最新の参考再計算で客数MAPEへの寄与が大きい日（再計算 → 実績）: ' +
+      drivers.map(d=>`${d.date}：${auditNumber(d.predicted,'人')} → ${auditNumber(d.actual,'人')}（${Number(d.points).toFixed(2)}ポイント）`).join(' ／ ') : '';
+    const report = forecastAudit?.evaluation?.learning;
+    if (!report) {
+      el.textContent = '事前予測の推移は、新しい評価データの発行後に表示します。';
+      return;
+    }
+    const {current, previous, trend, paired, events} = report;
+    const quality = forecastAudit.data_quality || {};
+    const label = {none:'イベント登録なし', unknown:'特徴情報なし', live:'ドームライブ', dome:'ドームその他',
+      live_weekday:'ドームライブ・平日', live_weekend:'ドームライブ・土日',
+      pro:'プロ野球', hall_korakuen:'後楽園ホール', hall_kanadevia:'カナデビア', hall_other:'その他小会場',
+      sports:'スポーツ中継', japan:'日本戦', soccer_pv:'サッカーPV'};
+    const columns = (name, s) => `<tr><td class="l">${escH(name)}</td><td>${Number(s.guests.n)}</td>
+      <td>${auditPercent(s.guests.wape)}</td><td>${auditPercent(s.sales.wape)}</td>
+      <td>${auditPercent(s.guests.bias)}</td><td>${auditPercent(s.sales.bias)}</td></tr>`;
+    const ceiling = Math.max(.1, ...trend.flatMap(p=>[p.guests||0,p.sales||0]));
+    const path = (metric, color) => {
+      let join = false;
+      const d = trend.map((p,i)=>{
+        if (!Number.isFinite(p[metric]) || p.n < 21) { join=false; return ''; }
+        const point = `${join?'L':'M'}${i*600/Math.max(1,trend.length-1)},${115-p[metric]*105/ceiling}`;
+        join=true; return point;
+      }).join(' ');
+      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+    };
+    const chart = trend.filter(p=>p.n>=21).length>1 ? `<div class="chart-legend">
+      <span><i style="background:#3488eb"></i>客数 ${auditPercent(current.guests.wape)}</span>
+      <span><i style="background:#be80ef"></i>売上 ${auditPercent(current.sales.wape)}</span></div>
+      <svg width="100%" height="138" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="採用した前日予測の28日間の誤差率。下ほど正確">
+        <path d="M0 10H600 M0 62.5H600 M0 115H600" stroke="var(--line)"/>
+        ${path('guests','#3488eb')}${path('sales','#be80ef')}</svg>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--tx-2)"><span>${escH(trend[0].through)}</span><span>縦軸 0〜${auditPercent(ceiling)}</span><span>${escH(trend.at(-1).through)}</span></div>` : '<p>評価できる日が21日以上の区間から線を表示します。</p>';
+    el.innerHTML = `<h2 class="tab-heading">実際に採用した前日予測の誤差（WAPE）</h2>
+      <div class="card-note">営業日ごとに、その前日に採用した方式で集計。各点は表示日までの28日間です。低いほど正確です。21日未満は線をつなぎません。</div>
+      ${quality.net_above_gross_days ? `<p style="color:var(--warn)">税抜が税込を超えたため学習・比較から除外：${Number(quality.net_above_gross_days)}日（直近：${escH(quality.net_above_gross_dates.join('、'))}）。元の売上は未変更です。</p>`:''}
+      ${chart}
+      <div style="overflow-x:auto;margin-top:16px"><table class="tbl" style="min-width:540px;width:100%"><thead><tr>
+      <th class="l">期間・イベント</th><th>日数</th><th>客数誤差</th><th>売上誤差</th><th>客数の偏り</th><th>売上の偏り</th></tr></thead><tbody>
+      ${columns('前の28日',previous)}${columns('直近28日',current)}${events.map(e=>columns(label[e.label]||e.label,e)).join('')}
+      </tbody></table></div>
+      <p class="card-note">イベントは前日の登録内容。偏りはマイナスが過小予測です。少数の日だけで傾向は判断できません。</p>
+      <div class="card-t">自己学習の比較（直近28日・共通${Number(paired.n)}日）</div>
+      <div class="card-note">平日と週末を分け、同じ先行日数のイベント別実績で毎朝補正します。${paired.n ?
+        `乗算方式 → 自己学習方式のWAPE：客数 ${auditPercent(paired.anchor.guests.wape)} → ${auditPercent(paired.adaptive.guests.wape)}、売上 ${auditPercent(paired.anchor.sales.wape)} → ${auditPercent(paired.adaptive.sales.wape)}。` : '事前予測を蓄積中です。'}
+        現在の採用方式：${escH(forecastModelNames[forecastAudit.chosen_model] || forecastAudit.chosen_model)}。切り替えの判定には「概要」の基準を使います。</div>`;
+  }
+
   function renderMapeChart(){
     const rows = historyRows;
     const svg = dom.mapeSvg;
@@ -1556,21 +1617,17 @@
 
   // ===== init =====
   async function init(){
+    const read = beginRead('initial');
     if (AUTH?.consumeUrlAuthParams) {
       try {
-        await AUTH.consumeUrlAuthParams({
+        const consumed = await AUTH.consumeUrlAuthParams({
           exchangeUrl: PAGES.adminApiUrl('/auth/link-login', PAGES.PROJECT_URL),
           adminSurface: PAGES.ADMIN_SURFACE || 'line_report'
         });
+        if(consumed) read.token = getToken();
       } catch(_) {}
     }
-    const token = getToken();
-    if(token){
-      const ok = await tryConnectAndLoad();
-      if(ok){ dom.resultArea.hidden = false; render(); }
-    } else {
-      setAuthBadge(false);
-    }
+    return loadData(read);
   }
 
   init();
