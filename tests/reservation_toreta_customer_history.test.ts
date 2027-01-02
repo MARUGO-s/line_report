@@ -80,7 +80,7 @@ test('mail display-only copy and distinct saved seat use exact originals but the
    assert.deepEqual(patch.body,{group_id:99,visit_at:'2027-01-02T09:00:00.000Z',customer_name:row.customer_name,customer_phone:row.customer_phone,party_size_label:row.party_size_label,plan_label:row.plan_label,allergy_label:row.allergy_label,anniversary_label:row.anniversary_label,request_note_label:row.request_note_label,dislikes_label:row.dislikes_label,source:'tabelog',id:row.id})
    m.card().click(); await flushMemo(); m.el('#detailCancelBtn').click(); await flushMemo(); assert.deepEqual(m.calls.filter(c=>c.path===writeMemo)[1].body,{group_id:99,source:'tabelog',id:row.id,cancel:true})
    m.el('#addBtn').click(); assert.equal((m.el('#ef_request') as HTMLInputElement).value,''); (m.el('#ef_visit') as HTMLInputElement).value='2027-01-02T18:00'; (m.el('#ef_name') as HTMLInputElement).value='合成新規'; (m.el('#ef_request') as HTMLInputElement).value='新しい入力'; m.el('#editSaveBtn').click(); await flushMemo();
-   const post=m.calls.filter(c=>c.path===writeMemo)[2]; assert.deepEqual(post.body,{group_id:99,visit_at:'2027-01-02T09:00:00.000Z',customer_name:'合成新規',customer_phone:'',party_size_label:'',plan_label:'',allergy_label:'',anniversary_label:'',request_note_label:'新しい入力',dislikes_label:''}); assert.equal(post.method,'POST')
+   const post=m.calls.filter(c=>c.path===writeMemo)[2]; assert.deepEqual(post.body,{group_id:99,visit_at:new Date('2027-01-02T18:00').toISOString(),customer_name:'合成新規',customer_phone:'',party_size_label:'',plan_label:'',allergy_label:'',anniversary_label:'',request_note_label:'新しい入力',dislikes_label:''}); assert.equal(post.method,'POST')
   } finally{m.close()}
  }
 })
