@@ -1,5 +1,4 @@
 import { toretaDetail, toretaPhoneKey, uniqueToretaProfile, toretaCustomerHistoryResponse } from "./cavacava_toreta_history.ts"
-import { appendCavacavaToretaMemo, loadCavacavaCurrentMemos, type ToretaMemoTarget } from "./cavacava_toreta_memo.ts"
 import { CAVACAVA_TORETA_STORE, CAVACAVA_TORETA_START, CAVACAVA_TORETA_TABLE, externalReservationNo, explicitCancellation, jstKey, parseDateEvidence, reconcileToreta, validateSnapshot } from "../_shared/reservation_cavacava_toreta_reconcile.ts"
 import { syncAccess, syncDirectory, syncIndex, syncRead } from './_live_shared/journal_sync.ts'
 import { compareStores } from './_live_shared/journal_comparison.ts'
@@ -7094,31 +7093,17 @@ async function fetchChatMediaView(req: Request, supabase: ReturnType<typeof crea
   return { items, total, has_more: offset + items.length < total, generated_at: new Date().toISOString() }
 }
 
-function slimChatScheduleReservation(
-  item: Record<string, unknown>,
-  display?: "cavacava-month",
-): Record<string, unknown> {
+function slimChatScheduleReservation(item: Record<string, unknown>): Record<string, unknown> {
   const parsed = parseReservationCalendarDetail(toSafeString(item.reservation_detail))
   const anniversaryLabel = normalizeCalendarText(
     parsed?.anniversary ?? parsed?.birthday ?? parsed?.celebration ?? parsed?.occasion,
     120,
   ) || ""
-  const request = parsed?.requestNote ?? parsed?.request_note
-  const requestNoteLabel = normalizeCalendarText(request ?? parsed?.notes ?? parsed?.note, 160) || ""
+  const requestNoteLabel = normalizeCalendarText(
+    parsed?.requestNote ?? parsed?.request_note ?? parsed?.notes ?? parsed?.note,
+    160,
+  ) || ""
   const dislikesLabel = normalizeCalendarText(parsed?.dislikes, 120) || ""
-  // Only the scoped monthly read may supplement editable labels. Never expand generic notes or mail bodies.
-  const original: string[] = []
-  const foodDisplay: Record<string, string> = {}
-  if (display === "cavacava-month" && (item.source === "tabelog" || item.source === "ikyu")) {
-    if (typeof request === "string" && requestNoteLabel && request !== requestNoteLabel) original.push(request)
-    // A clipped permission can omit a later restriction. Keep the whole field under 要望, not a diagnosis.
-    for (const [key, heading, label] of [["allergy", "アレルギー", item.allergy_label], ["dislikes", "苦手", dislikesLabel]] as const) {
-      const raw = parsed?.[key]
-      if (typeof raw !== "string" || !label || raw === label) continue
-      original.push(`${heading}欄（原文・要確認）\n${raw}`)
-      if (raw.trim() !== label) foodDisplay[`${key}_display_label`] = "要望欄で原文を確認"
-    }
-  }
   return {
     source: item.source ?? null,
     id: item.id ?? null,
@@ -7137,8 +7122,6 @@ function slimChatScheduleReservation(
     allergy_label: item.allergy_label || "",
     anniversary_label: anniversaryLabel,
     request_note_label: requestNoteLabel,
-    ...(original.length ? { request_note_display_label: original.join("\n\n") } : {}),
-    ...foodDisplay,
     dislikes_label: dislikesLabel,
     route_label: item.route_label || "",
     store_name: item.store_name || "",
@@ -7347,7 +7330,6 @@ async function handleChatSchedule(
   const month = normalizeCalendarMonthParam(url.searchParams.get("month"))
   const storeKey = ctx.storeKey
   let reservations: Array<Record<string, unknown>> = []
-  let revalidateToretaMemoAccess = false
   if (storeKey) {
     const calendarUrl = new URL("https://mtalk.local/reservations/calendar")
     calendarUrl.searchParams.set("month", month)
@@ -7365,10 +7347,6 @@ async function handleChatSchedule(
         .select("visit_date,captured_at,rows").gte("visit_date", from).lt("visit_date", to)
       // On read failure, keep the original rows and explicitly label the unavailable Toreta state.
       const snapshots = new Map((error ? [] : data ?? []).map(row=>[String(row.visit_date),validateSnapshot(row,String(row.visit_date))]))
-      const snapshotIdCounts = new Map<number, number>()
-      for (const snapshot of snapshots.values()) for (const row of snapshot?.rows ?? []) {
-        snapshotIdCounts.set(row.id, (snapshotIdCounts.get(row.id) ?? 0) + 1)
-      }
       const nativeRange=buildJstMonthRange(month)
       const evidence=await supabase.rpc("cavacava_toreta_native_inputs",{p_start:nativeRange.startIso,p_end:nativeRange.endIso})
       const dateResult=await supabase.rpc("cavacava_toreta_date_evidence",{p_start:nativeRange.startIso,p_end:nativeRange.endIso})
@@ -7383,8 +7361,6 @@ async function handleChatSchedule(
       const days = new Set(nativeItems.filter(r=>r.manual_hidden!==true).map(r=>jstKey(String(r.visit_at ?? ""))))
       for (const key of snapshots.keys()) days.add(key)
       const merged: Array<Record<string, unknown>> = []
-      const memoTargets = new Map<Record<string, unknown>, ToretaMemoTarget>()
-      const staleMemoIds = new Map<Record<string, unknown>, number>()
       for (const day of days) {
         const native = allActive.filter(r=>jstKey(String(r.visit_at ?? ""))===day)
         if (day < today || day < CAVACAVA_TORETA_START) { merged.push(...nativeItems.filter(r=>r.manual_hidden!==true&&jstKey(String(r.visit_at??""))===day)); continue }
@@ -7394,66 +7370,28 @@ async function handleChatSchedule(
           source:String(n.source??""),route:String(n.route_label??""),
           external_no:externalReservationNo(n.reservation_detail),
         })
-        const snapshot = snapshots.get(day) ?? null
-        const result = reconcileToreta(native, identify, snapshot, new Date(),
+        const result = reconcileToreta(native, identify, snapshots.get(day)??null, new Date(),
           allCancelled.map(identify),dateEvidence,evidenceOk)
         for (const entry of result.items) {
           if (entry.native) {
-            const item = {...entry.native, sync_status:entry.label,
+            merged.push({...entry.native, sync_status:entry.label,
               toreta_readonly:entry.toreta?.status==="active",
-              toreta_detail:entry.toreta ? toretaDetail(entry.toreta) : null}
-            merged.push(item)
-            if (snapshot && entry.label === "トレタ照合済" && entry.toreta?.status === "active") {
-              memoTargets.set(item, { ...entry.toreta, snapshot, previous: item.toreta_detail?.remarks_text })
-            }
+              toreta_detail:entry.toreta ? toretaDetail(entry.toreta) : null})
           } else if (entry.toreta) {
             const t = entry.toreta
-            const item = {
+            merged.push({
               source:"toreta",id:t.id,visit_at:t.visit_at,
               customer_name:t.customer_name,customer_name_label:t.customer_name,customer_phone:t.customer_phone,
               party_size_label:String(t.party_size)+"名",route_label:t.route,plan_label:t.plan,
               store_name:"Bistro CAVACAVA",reservation_detail:JSON.stringify({requestNote:t.tables ? "席: "+t.tables : ""}),
               sync_status:entry.label,toreta_readonly:true,toreta_detail:toretaDetail(t),
-            }
-            merged.push(item)
-            if (snapshot && t.status === "active" && entry.label === "トレタのみ") {
-              memoTargets.set(item, { ...t, snapshot, previous: item.toreta_detail?.remarks_text })
-            } else if (t.status === "active" && entry.label === "トレタ未確認" &&
-                       snapshotIdCounts.get(t.id) === 1 && typeof item.toreta_detail?.remarks_text === "string" &&
-                       item.toreta_detail.remarks_text.trim()) {
-              // This standalone row already had its own original in v1365; do not read any new detail.
-              staleMemoIds.set(item, t.id)
-            }
+            })
           }
         }
       }
-      revalidateToretaMemoAccess = memoTargets.size > 0 || staleMemoIds.size > 0
-      const memos = await loadCavacavaCurrentMemos(memoTargets.values(), snapshotIdCounts, (columns, ids, signal) =>
-        supabase.from("cavacava_toreta_customer_reservations").select(columns).in("toreta_id", ids).abortSignal(signal), new Date(), req.signal)
-      if (revalidateToretaMemoAccess && req.signal.aborted) {
-        throw { status: 499, message: "予約一覧の取得が中断されました。" } satisfies AppError
-      }
-      reservations = merged.sort((a,b)=>String(a.visit_at).localeCompare(String(b.visit_at))).map(item => {
-        const slim = slimChatScheduleReservation(item, "cavacava-month")
-        const target = memoTargets.get(item)
-        if (target) {
-          const mergedRow = appendCavacavaToretaMemo(slim, target, memos.get(target.id), snapshotIdCounts.get(target.id) === 1)
-          // Replace only the known clipped mail prefix for display. Preserve separately bound Toreta text.
-          for (const key of ["allergy", "dislikes"]) {
-            const display = `${key}_display_label`
-            const prior = slim[`${key}_label`], combined = mergedRow[`${key}_label`]
-            if (typeof slim[display] === "string" && typeof prior === "string" &&
-                typeof combined === "string" && combined.startsWith(prior + "\n")) {
-              mergedRow[display] = slim[display] + combined.slice(prior.length)
-            }
-          }
-          return mergedRow
-        }
-        const stale = staleMemoIds.get(item)
-        return stale === undefined ? slim : appendCavacavaToretaMemo(slim, { id: stale })
-      })
+      reservations = merged.sort((a,b)=>String(a.visit_at).localeCompare(String(b.visit_at))).map(slimChatScheduleReservation)
     } else {
-      reservations = nativeItems.map(item => slimChatScheduleReservation(item))
+      reservations = nativeItems.map(slimChatScheduleReservation)
     }
   }
 
@@ -7491,14 +7429,6 @@ async function handleChatSchedule(
       : "このルームに紐づく店舗予約がありません。"
   }
 
-  if (revalidateToretaMemoAccess || reservations.some(row => row.request_note_display_label)) {
-    // Never release supplemental text or a snapshot fallback on a superseded grant.
-    const current = await requireChatScheduleMember(req, url, supabase)
-    if (current.storeKey !== storeKey || current.groupId !== ctx.groupId || current.ambiguous) {
-      throw { status: 403, message: "予約の閲覧権限を確認できません。" } satisfies AppError
-    }
-    if (req.signal.aborted) throw { status: 499, message: "予約一覧の取得が中断されました。" } satisfies AppError
-  }
   return json({
     group_id: ctx.groupId,
     room_name: ctx.roomName,
