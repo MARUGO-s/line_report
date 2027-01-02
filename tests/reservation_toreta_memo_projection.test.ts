@@ -44,8 +44,7 @@ Object.assign(scope, (new Function(stripTypeScriptTypes([
   code('function normalizeCalendarText(', '\n}'), '\n}',
   code('function toSafeString(', '\n}'), '\n}',
   code('function isRecord(', '\n}'), '\n}',
-  code('function reservationPointLabel(', '\n}'), '\n}',
-].join('')) + '\nreturn {parseReservationCalendarDetail,normalizeCalendarText,toSafeString,reservationPointLabel}'))())
+].join('')) + '\nreturn {parseReservationCalendarDetail,normalizeCalendarText,toSafeString}'))())
 Object.assign(scope, { corsHeaders: {} })
 const handler = new Function(...Object.keys(scope), stripTypeScriptTypes([
   code('function slimChatScheduleReservation(', 'async function listChatScheduleRoomIds('),
