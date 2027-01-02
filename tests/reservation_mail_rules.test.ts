@@ -173,6 +173,12 @@ test("ikyu/tabelog point redemption surfaces a point_label; absence leaves it em
     reservation_detail: JSON.stringify({ notes: "利用Vポイント　：1,760ポイント", requestNote: "窓際希望" }) });
   assert.equal(byNote.point_label, "1760ポイント利用");
   assert.equal(byNote.request_note_label, "窓際希望");
+  // Toreta booking: the redemption lives in toreta_detail.remarks_text as "4000p利用"
+  // (なかつぼ様 一休Web). slim must scan that memo and grab 4000, not the plan's "3P" earn.
+  const toreta = slim({ source: "toreta", id: 13, plan_label: "シェフおすすめ(8品) ¥10,000 3P",
+    reservation_detail: JSON.stringify({ requestNote: "席: #個室" }),
+    toreta_detail: { id: 9438, remarks_text: "座席指定あり, ポイント割引\nシェフおすすめ(8品) ¥10,000 3P\n一休Web\n4000p利用\nReservation Number: 9438" } });
+  assert.equal(toreta.point_label, "4000ポイント利用");
   // SAFETY: an aspirational/past point mention in the customer 要望 must NOT become a redemption
   // (it would trigger a wrong discount at checkout). 要望 is preserved verbatim, point stays empty.
   for (const req of ["次回は5000ポイント利用したいです", "以前2000ポイント利用しました"]) {
