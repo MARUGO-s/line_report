@@ -7104,7 +7104,7 @@ function reservationPointLabel(parsed: Record<string, unknown> | null, text: str
   if ((n == null || n <= 0) && text) {
     const t = text.replace(/[,，]/g, "")
     const m = t.match(/(?:(?:ご)?利用(?:[VＶ])?ポイント数?|(?:[VＶ])?ポイント(?:利用|使用))\s*[:：]?\s*(\d+)/) ??
-      t.match(/(\d+)\s*(?:[VＶ])?ポイント(?:を)?(?:ご)?(?:利用|使用)/)
+      t.match(/(\d+)\s*(?:(?:[VＶ])?ポイント|[pPｐＰ]t?)(?:を)?(?:ご)?(?:利用|使用)/)
     if (m) n = parseInt(m[1], 10)
   }
   return n != null && n > 0 ? `${n}ポイント利用` : ""
@@ -7123,12 +7123,14 @@ function slimChatScheduleReservation(
   const requestNoteLabel = normalizeCalendarText(request ?? parsed?.notes ?? parsed?.note, 160) || ""
   const dislikesLabel = normalizeCalendarText(parsed?.dislikes, 120) || ""
   // Point redemption must reflect what is RECORDED as redeemed for this booking: the
-  // dedicated `points` field (from the importer) or provider-originated notes/plan only.
+  // dedicated `points` field (from the importer), provider-originated notes/plan, or the
+  // Toreta booking memo (toreta_detail.remarks_text, e.g. "4000p利用" / "ポイント割引").
   // Never scan the customer 要望 (requestNote): an aspirational/past mention like
   // 「次回は5000ポイント利用したい」 is intent, not a current redemption, and would cause a
   // wrong discount at checkout. (mtalk-reservation-note-safety: don't promote intent.)
+  const toretaRemarks = isRecord(item.toreta_detail) ? item.toreta_detail.remarks_text : ""
   const pointLabel = reservationPointLabel(parsed,
-    [parsed?.notes, parsed?.note, item.plan_label].map((v) => typeof v === "string" ? v : "").join("\n"))
+    [parsed?.notes, parsed?.note, item.plan_label, toretaRemarks].map((v) => typeof v === "string" ? v : "").join("\n"))
   // Only the scoped monthly read may supplement editable labels. Never expand generic notes or mail bodies.
   const original: string[] = []
   const foodDisplay: Record<string, string> = {}
